@@ -229,7 +229,11 @@ priv fn copy_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 }
 
 pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let brief_seeds = maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
+    let brief_seeds = if r.kind is .Sleep {
+        maeum.memory.for_sleep_brief(state, 50, maeum.memory.BRIEF_BODY_CAP)?
+    } else {
+        maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
+    }
     let rule_body: Option<str> = .None
     let rf = std.path.join(p.harness, p.rule_file)
     if std.sys.Fs.exists(rf) catch { _ => false } {
@@ -289,6 +293,8 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     let mode = maeum.model.cycle_kind_str(r.kind).clone()
     let extra = if r.kind is .Learn {
         "Read materials and distill them into your own words; write seeds [{\"title\": \"...\", \"body\": \"...\"}]; leave candidates empty; do not copy the source; do not duplicate existing seeds."
+    } else if r.kind is .Sleep {
+        "You may add seeds [{\"title\": \"...\", \"body\": \"...\"}]. To consolidate existing memory, use seed_ops: [{\"op\": \"update\", \"id\": \"s_0001\", \"title\": \"...\", \"body\": \"...\"}, {\"op\": \"forget\", \"id\": \"s_0002\", \"reason\": \"...\"}]. Merge duplicates, generalize, and let go of what is stale; leave candidates empty."
     } else {
         "You may add seeds [{\"title\": \"...\", \"body\": \"...\"}] for durable lessons; do not duplicate existing seeds."
     }
@@ -553,7 +559,19 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
     }
     let journal_ops = resp.journal
     let seeds = resp.seeds
+    let seed_ops = resp.seed_ops
     match validate_seeds(seeds, p) {
+        .Some(reason) => {
+            let r = rec
+            r.last_error = .Some(reason.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: reason }
+        }
+        .None => {}
+    }
+    let existing = maeum.memory.load_all(state)?
+    match validate_seed_ops(seed_ops, existing, p) {
         .Some(reason) => {
             let r = rec
             r.last_error = .Some(reason.clone())
@@ -574,11 +592,36 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
         }
     }
     let _sf = store_response_seeds(state, p, seeds, "sleep", now)?
+    for so in seed_ops {
+        match so.op {
+            .Update => {
+                let _ = maeum.memory.update_seed(state, so.id, so.title, so.body)?
+            }
+            .Forget => {
+                let _ = maeum.memory.forget_seed(state, so.id, so.reason, now)?
+            }
+        }
+    }
     let r = rec
     r.status = .Done
     r.updated_at = std.sys.Clock.now()
     save_record(state, r)?
     .Done { applied: 0, rejected: 0 }
+}
+
+priv fn validate_seed_ops(seed_ops: Vec<maeum.model.SeedOp>, existing: Vec<maeum.memory.Seed>, p: maeum.policy.Policy) -> Option<str> {
+    for so in seed_ops {
+        let found = false
+        for ex in existing {
+            if ex.id == so.id { found = true }
+        }
+        if !found { return .Some("bad_seed_op".clone()) }
+        if so.op is .Update {
+            if so.title.len() == 0 || so.body.len() == 0 { return .Some("bad_seed_op".clone()) }
+            if so.body.len() > p.memory_max_body_bytes { return .Some("seed_too_large".clone()) }
+        }
+    }
+    .None
 }
 
 priv fn validate_seeds(seeds: Vec<maeum.model.SeedDraft>, p: maeum.policy.Policy) -> Option<str> {

@@ -11,6 +11,7 @@ pub enum ResponseError {
     SleepHasCandidates,
     CandidatesNotAllowed,
     BadSeed,
+    BadSeedOp,
 }
 
 @derive(std.Eq, std.Copy, std.Show)
@@ -39,6 +40,7 @@ pub struct Response {
     pub journal: Vec<JournalOp>,
     pub candidates: Vec<maeum.model.Candidate>,
     pub seeds: Vec<maeum.model.SeedDraft>,
+    pub seed_ops: Vec<maeum.model.SeedOp>,
 }
 
 pub fn error_text(e: ResponseError) -> str {
@@ -52,6 +54,7 @@ pub fn error_text(e: ResponseError) -> str {
         .SleepHasCandidates => "sleep_has_candidates",
         .CandidatesNotAllowed => "candidates_not_allowed",
         .BadSeed => "bad_seed",
+        .BadSeedOp => "bad_seed_op",
     }
 }
 
@@ -159,6 +162,29 @@ priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseE
     .Ok(maeum.model.SeedDraft { title, body })
 }
 
+priv fn parse_seed_op(v: std.json.Value) -> Result<maeum.model.SeedOp, ResponseError> {
+    if !std.json.Value.is_object(v) { return .Err(.BadSeedOp) }
+    let op_s = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "op")) ?? ""
+    let id = match required_str(v, "id") { .Ok(x) => x, .Err(_) => return .Err(.BadSeedOp) }
+    if id.len() == 0 { return .Err(.BadSeedOp) }
+    if op_s == "update" {
+        let title = match required_str(v, "title") { .Ok(x) => x, .Err(_) => return .Err(.BadSeedOp) }
+        let body = match required_str(v, "body") { .Ok(x) => x, .Err(_) => return .Err(.BadSeedOp) }
+        .Ok(maeum.model.SeedOp { op: .Update, id, title, body, reason: "".clone() })
+    } else if op_s == "forget" {
+        let rv = maeum.jsonutil.field(v, "reason")
+        let reason: str = if rv is .Null { "".clone() } else {
+            match maeum.jsonutil.as_str(rv) {
+                .Some(x) => x,
+                .None => return .Err(.BadSeedOp),
+            }
+        }
+        .Ok(maeum.model.SeedOp { op: .Forget, id, title: "".clone(), body: "".clone(), reason })
+    } else {
+        .Err(.BadSeedOp)
+    }
+}
+
 pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maeum.model.CycleKind) -> Result<Response, ResponseError> {
     let pv = maeum.jsonutil.parse(text)
     if pv is .None { return .Err(.BadJson) }
@@ -228,7 +254,25 @@ pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maeum.model
         }
     }
 
+    let seed_ops: Vec<maeum.model.SeedOp> = Vec.new()
+    let ov = maeum.jsonutil.field(v, "seed_ops")
+    if !(ov is .Null) {
+        match ov {
+            .List { items } => {
+                for it in items.slice(0, items.len()) {
+                    let so = match parse_seed_op(it.clone()) {
+                        .Ok(x) => x,
+                        .Err(e) => return .Err(e),
+                    }
+                    seed_ops.push(so)
+                }
+            }
+            _ => return .Err(.BadSeedOp),
+        }
+    }
+    if !(expected_kind is .Sleep) && seed_ops.len() > 0 { return .Err(.BadSeedOp) }
+
     if expected_kind is .Sleep && candidates.len() > 0 { return .Err(.SleepHasCandidates) }
     if expected_kind is .Learn && candidates.len() > 0 { return .Err(.CandidatesNotAllowed) }
-    .Ok(Response { cycle: cyc, kind, journal, candidates, seeds })
+    .Ok(Response { cycle: cyc, kind, journal, candidates, seeds, seed_ops })
 }

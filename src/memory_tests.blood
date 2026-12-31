@@ -211,3 +211,46 @@ test "get rejects malformed ids and mismatched ids" {
         assert std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")? == before
     }
 }
+
+test "update_seed and forget_seed" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "old", "body", "learn", 1)?
+        let _ = maeum.memory.store("/s", "keep", "kb", "learn", 2)?
+        assert maeum.memory.update_seed("/s", "s_0001", "new", "new body")?
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].title == "new"
+        assert all[0].body == "new body"
+        assert all[0].source == "learn"
+        assert all[0].created_at == 1
+        assert !maeum.memory.update_seed("/s", "s_9999", "x", "y")?
+        assert !maeum.memory.update_seed("/s", "../x", "x", "y")?
+        assert maeum.memory.forget_seed("/s", "s_0001", "merged", 50)?
+        let all2 = maeum.memory.load_all("/s")?
+        assert all2.len() == 1
+        assert all2[0].id == "s_0002"
+        let fg = std.sys.Fs.read_text("/s/memory/forgotten.jsonl")?
+        assert fg.contains("\"id\":\"s_0001\"")
+        assert fg.contains("\"reason\":\"merged\"")
+        assert !maeum.memory.forget_seed("/s", "s_0001", "again", 51)?
+        let n = maeum.memory.store("/s", "third", "b", "learn", 60)?
+        assert n.id == "s_0003"
+    }
+}
+
+test "for_sleep_brief lists seeds by id with truncated bodies" {
+    provide { std.sys.MemFs } {
+        let big = ""
+        let j: u64 = 0
+        while j < 700 {
+            big.push("x")
+            j += 1
+        }
+        let _ = maeum.memory.store("/s", "one", big, "learn", 1)?
+        let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
+        let top = maeum.memory.for_sleep_brief("/s", 50, 500)?
+        assert top.len() == 2
+        assert top[0].id == "s_0001"
+        assert top[0].body.len() <= 500
+        assert top[1].id == "s_0002"
+    }
+}

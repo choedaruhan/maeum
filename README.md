@@ -39,6 +39,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **학습 `maeum learn <path>...`** → 브리프의 `materials` → 응답의 `seeds` → 기억에 저장(완료 후 학습 브리프 삭제)
 - **기억(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
 - **꺼내 보기 `maeum recall "<질의>"`** / `maeum recall --id <id>` / `maeum seeds`
+- **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`)
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=기억(씨앗 저장소)
 
 - 상태: `<state>/` — 마음의 집은 하네스와 별개로 **기본 `~/.maeum`** (`MAEUM_STATE`로 지정). 전부 사람이 읽는 JSON/JSONL.

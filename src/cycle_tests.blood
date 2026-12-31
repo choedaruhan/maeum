@@ -494,3 +494,74 @@ test "learn brief hides existing events" {
         assert maeum.events.load_all("/s")?.len() == 1
     }
 }
+
+test "sleep applies seed ops and forgets with reason" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let sv = maeum.jsonutil.field(v, "seeds")
+        match sv {
+            .List { items } => assert items.len() == 2,
+            _ => assert false,
+        }
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"three","body":"b3"}],"seed_ops":[{"op":"update","id":"s_0001","title":"one merged","body":"merged body"},{"op":"forget","id":"s_0002","reason":"dup"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 2
+        assert all[0].id == "s_0001"
+        assert all[0].title == "one merged"
+        assert all[0].body == "merged body"
+        assert all[1].id == "s_0003"
+        assert all[1].title == "three"
+        let fg = std.sys.Fs.read_text("/s/memory/forgotten.jsonl")?
+        assert fg.contains("\"reason\":\"dup\"")
+    }
+}
+
+test "sleep rejects bad seed ops without partial changes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let unknown = r#"{"cycle":1,"mode":"sleep","journal":[{"op":"open","kind":"question","text":"x","evidence":[]}],"candidates":[],"seeds":[{"title":"three","body":"b3"}],"seed_ops":[{"op":"update","id":"s_0001","title":"changed","body":"changed"},{"op":"forget","id":"s_9999","reason":"x"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(unknown)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            let f = match o {
+                .Failed { .. } => true,
+                _ => false,
+            }
+            assert f
+        }
+        assert maeum.journal.list("/s")?.len() == 0
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].title == "one"
+        let recs = maeum.cycle.load_records("/s")?
+        assert recs[0].status == .PendingResponse
+        assert recs[0].last_error == .Some("bad_seed_op")
+        p.memory_max_body_bytes = 4
+        let big = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"update","id":"s_0001","title":"t","body":"12345"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(big)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            let f = match o {
+                .Failed { .. } => true,
+                _ => false,
+            }
+            assert f
+        }
+        let recs2 = maeum.cycle.load_records("/s")?
+        assert recs2[0].last_error == .Some("seed_too_large")
+        assert maeum.memory.load_all("/s")?[0].body == "b1"
+    }
+}

@@ -64,6 +64,12 @@ half-applied to the harness.
 - `mode: "sleep"` and `mode: "learn"` responses must have an empty `candidates` array
   (`SleepHasCandidates` / `CandidatesNotAllowed`).
 - Candidate ids must match `[a-z0-9][a-z0-9_-]{0,47}`.
+- `seed_ops` is optional and allowed only in `mode: "sleep"` (`BadSeedOp` otherwise):
+  `{"op":"update","id":"s_0001","title":"...","body":"..."}` rewrites an existing seed in place
+  (keeping its id, source and hits), and `{"op":"forget","id":"s_0002","reason":"..."}` lets a seed
+  go (appended to `forgotten.jsonl` with the reason). Every id must name an existing seed, and an
+  update needs a non-empty title/body within `memory_max_body_bytes`, or the whole response is
+  rejected (`bad_seed_op` / `seed_too_large`, pending stays).
 - `seeds` is optional in every mode: durable lessons written in maeum's own words. Each seed
   needs a non-empty `title` and `body`; `body` must be at most `memory_max_body_bytes`. A bad
   seed rejects the whole response (`bad_seed` / `seed_too_large`). Stored seeds get an id
@@ -133,6 +139,10 @@ after a candidate passes and is snapshotted into `versions/<seq>/`.
   `recall_default_limit` = 5) best matches, and bumps `hits` / `last_recalled_at`.
 - `maeum recall --id s_0001` prints one seed and bumps it.
 - `maeum seeds [--json]` lists all seeds.
+- **Sleep consolidation (전식득지):** `maeum sleep` briefs carry up to 50 seeds (ordered by id,
+  bodies cut at 500 bytes) instead of the usual 10. The Thinker reviews them and may add `seeds`,
+  `seed_ops` (`update` to merge/generalize, `forget` to let go), and `journal` ops; `candidates`
+  stay empty. A sleep cycle with seed ops applies them after validation, then stores any new seeds.
 - When seeds exceed `memory_max_seeds`, `forget_excess` forgets the least valuable seeds first
   (lowest hits, oldest recall, oldest creation, smallest id) and appends `{"id","title","at"}` to
   `<state>/memory/forgotten.jsonl`. Seeds stored in the same response are protected while other

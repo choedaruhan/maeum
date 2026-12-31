@@ -33,6 +33,18 @@ pub struct JournalEntry {
     pub drop_reason: Option<str>,
 }
 
+@derive(std.Eq, std.Copy, std.Show)
+pub enum SeedOpKind { Update, Forget }
+
+@derive(std.Eq, std.Show)
+pub struct SeedOp {
+    pub op: SeedOpKind,
+    pub id: str,
+    pub title: str,
+    pub body: str,
+    pub reason: str,
+}
+
 @derive(std.Eq, std.Show)
 pub struct Candidate {
     pub id: str,
