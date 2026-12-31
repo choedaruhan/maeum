@@ -634,3 +634,43 @@ test "learn focus is carried into the brief" {
         assert ins.contains("focus")
     }
 }
+
+test "brief attention pulls seeds matching open questions" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let i: u64 = 0
+        while i < 10 {
+            let _ = maeum.memory.store_with_importance("/s", "filler ${i}", "nothing", "learn", 3, i + 1)?
+            i += 1
+        }
+        let _ = maeum.memory.store_with_importance("/s", "contrast ratio for buttons", "use 4.5:1 contrast", "learn", 1, 20)?
+        let _ = maeum.journal.open("/s", 1, .Question, "why does contrast fail on buttons?", [], false, 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/s", p, .None)?
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let sv = maeum.jsonutil.field(v, "seeds")
+        let found = false
+        let count: u64 = 0
+        match sv {
+            .List { items } => {
+                count = items.len()
+                let k: u64 = 0
+                while k < items.len() {
+                    let it = std.json.Value.at(sv, k)?
+                    if (maeum.jsonutil.as_str(maeum.jsonutil.field(it, "id")) ?? "") == "s_0011" { found = true }
+                    k += 1
+                }
+            }
+            _ => assert false,
+        }
+        assert found
+        assert count == 11
+        let av = maeum.jsonutil.field(v, "attention")
+        match av {
+            .List { items } => assert items.len() == 1,
+            _ => assert false,
+        }
+    }
+}

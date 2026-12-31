@@ -18,7 +18,9 @@ What maeum recalls later is always what it wrote itself.
 2. If there is no response yet, maeum writes `inbox/brief-<n>.json`, saves the cycle as
    `pending_response`, prints `response needed: <state>/inbox/response-<n>.json` and exits 0.
 3. Read the brief. It carries the recent events, open questions, current managed block and
-   maeum skills, recent versions, budgets, and the exact response path.
+   maeum skills, recent versions, budgets, memory (`seeds`: top by importance/hits/recency plus
+   `attention`: up to 5 extra seeds matched against `focus`, open questions and recent event text),
+   and the exact response path.
 4. Write `inbox/response-<n>.json` (schema below).
 5. Run `maeum breathe` again. maeum finishes the same cycle: it validates the response, applies
    journal ops, quarantines candidates, runs the checks, applies what passes, and records a

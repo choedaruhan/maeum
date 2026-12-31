@@ -278,3 +278,16 @@ test "importance orders memory and shields core seeds" {
         assert maeum.memory.load_all("/s")?[0].importance == 1
     }
 }
+
+test "search ranks without bumping hits" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
+        let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 2)?
+        let r = maeum.memory.search("/s", "dark colors", 5)?
+        assert r.len() == 1
+        assert r[0].id == "s_0001"
+        assert r[0].hits == 0
+        assert maeum.memory.load_all("/s")?[0].hits == 0
+        assert maeum.memory.search("/s", "zzz", 5)?.len() == 0
+    }
+}

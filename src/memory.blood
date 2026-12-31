@@ -216,7 +216,7 @@ priv fn ranks_before(a: Seed, sa: u64, b: Seed, sb: u64) -> bool {
     id_num(a.id) < id_num(b.id)
 }
 
-pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn rank(state: str, query: str) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<Seed> = Vec.new()
     let tokens = query_tokens(query)
     if tokens.len() == 0 { return out }
@@ -248,8 +248,50 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> need
         a += 1
     }
     let k: u64 = 0
-    while k < m && k < limit {
+    while k < m {
         let s = all[idx[k]]
+        out.push(Seed {
+            id: s.id.clone(),
+            title: s.title.clone(),
+            body: s.body.clone(),
+            created_at: s.created_at,
+            source: s.source.clone(),
+            hits: s.hits,
+            importance: s.importance,
+            last_recalled_at: s.last_recalled_at,
+        })
+        k += 1
+    }
+    out
+}
+
+pub fn search(state: str, query: str, limit: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Seed> = Vec.new()
+    let matched = rank(state, query)?
+    let k: u64 = 0
+    while k < matched.len() && k < limit {
+        let s = matched[k]
+        out.push(Seed {
+            id: s.id.clone(),
+            title: s.title.clone(),
+            body: s.body.clone(),
+            created_at: s.created_at,
+            source: s.source.clone(),
+            hits: s.hits,
+            importance: s.importance,
+            last_recalled_at: s.last_recalled_at,
+        })
+        k += 1
+    }
+    out
+}
+
+pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Seed> = Vec.new()
+    let matched = rank(state, query)?
+    let k: u64 = 0
+    while k < matched.len() && k < limit {
+        let s = matched[k]
         let bumped = Seed {
             id: s.id.clone(),
             title: s.title.clone(),

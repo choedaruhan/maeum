@@ -97,6 +97,7 @@ priv struct Brief {
     versions: BriefVersions,
     budgets: BriefBudgets,
     seeds: Vec<maeum.memory.Seed>,
+    attention: Vec<str>,
     materials: Vec<maeum.learn.Material>,
     focus: Option<str>,
     instructions: str,
@@ -230,11 +231,6 @@ priv fn copy_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 }
 
 pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>, focus: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let brief_seeds = if r.kind is .Sleep {
-        maeum.memory.for_sleep_brief(state, 50, maeum.memory.BRIEF_BODY_CAP)?
-    } else {
-        maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
-    }
     let rule_body: Option<str> = .None
     let rf = std.path.join(p.harness, p.rule_file)
     if std.sys.Fs.exists(rf) catch { _ => false } {
@@ -280,6 +276,54 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         }
     }
 
+    // Attention competition: focus, open questions and recent events put relevant seeds on stage.
+    let brief_seeds = if r.kind is .Sleep {
+        maeum.memory.for_sleep_brief(state, 50, maeum.memory.BRIEF_BODY_CAP)?
+    } else {
+        maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
+    }
+    let attention: Vec<str> = Vec.new()
+    let q = ""
+    if focus is .Some(f) {
+        q.push(f.clone())
+        q.push(" ")
+    }
+    for e in open {
+        q.push(e.text.clone())
+        q.push(" ")
+    }
+    let evn = evs.len()
+    let ev_from = if evn > 5 { evn - 5 } else { 0 }
+    let evi = ev_from
+    while evi < evn {
+        let t = maeum.jsonutil.as_str(maeum.jsonutil.field(evs[evi], "text")) ?? ""
+        q.push(t)
+        q.push(" ")
+        evi += 1
+    }
+    if q.len() > 0 {
+        let recalled = maeum.memory.search(state, q, 5)?
+        for rs in recalled {
+            let seen = false
+            for bs in brief_seeds {
+                if bs.id == rs.id { seen = true }
+            }
+            if !seen {
+                brief_seeds.push(maeum.memory.Seed {
+                    id: rs.id.clone(),
+                    title: rs.title.clone(),
+                    body: rs.body.clone(),
+                    created_at: rs.created_at,
+                    source: rs.source.clone(),
+                    hits: rs.hits,
+                    importance: rs.importance,
+                    last_recalled_at: rs.last_recalled_at,
+                })
+                attention.push(rs.id.clone())
+            }
+        }
+    }
+
     let ledger = maeum.versions.read_ledger(state)
     let recent_events: Vec<maeum.versions.LedgerEvent> = Vec.new()
     let ln = ledger.events.len()
@@ -321,6 +365,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
             max_rule_lines: p.budgets.max_rule_lines,
         },
         seeds: brief_seeds,
+        attention,
         materials: materials.clone(),
         focus: focus.clone(),
         instructions,
