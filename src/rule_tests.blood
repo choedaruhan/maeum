@@ -45,7 +45,7 @@ test "write and remove on memfs" {
         // remove only the block
         std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("human\n\n<!-- soom:begin -->\nOLD\n<!-- soom:end -->\n"))?
         assert soom.rule.remove_from_harness("/h", "AGENTS.md")?
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n"
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n"
         // remove on missing file is a no-op success
         assert soom.rule.remove_from_harness("/h", "MISSING.md")?
     }

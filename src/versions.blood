@@ -1,0 +1,246 @@
+namespace soom.versions
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct LedgerEvent {
+    pub op: str,
+    pub seq: u64,
+    pub at: u64,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Ledger {
+    pub current: u64,
+    pub next_seq: u64,
+    pub events: Vec<LedgerEvent>,
+}
+
+@derive(std.Json)
+priv struct Manifest {
+    seq: u64,
+    created_at: u64,
+    rule_present: bool,
+    skills: Vec<str>,
+}
+
+priv fn versions_dir(state: str) -> str {
+    std.path.join(state, "versions")
+}
+
+priv fn version_dir(state: str, seq: u64) -> str {
+    std.path.join(versions_dir(state), "${seq}")
+}
+
+priv fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let bytes = std.sys.Fs.read(path) catch { _ => return .None }
+    let parsed: Option<str> = try std.bytes.to_str(bytes)
+    parsed
+}
+
+pub fn read_ledger(state: str) -> Ledger needs { std.sys.Fs } {
+    let path = std.path.join(versions_dir(state), "ledger.json")
+    let empty = Ledger { current: 0, next_seq: 1, events: Vec.new() }
+    let text = read_optional(path)
+    if text is .None { return empty }
+    let decoded: Option<Ledger> = try std.json.decode<Ledger>(text ?? "")
+    decoded ?? empty
+}
+
+priv fn write_ledger(state: str, l: Ledger) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(versions_dir(state))?
+    let text = std.json.encode<Ledger>(l)
+    text.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(versions_dir(state), "ledger.json"), std.bytes.of_str(text))?
+}
+
+pub fn current(state: str) -> u64 needs { std.sys.Fs } {
+    read_ledger(state).current
+}
+
+priv fn capture_inner(state: str, seq: u64, harness: str, p: soom.policy.Policy, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let vdir = version_dir(state, seq)
+    let snap = std.path.join(vdir, "snapshot")
+    if std.sys.Fs.exists(vdir) catch { _ => false } {
+        std.sys.Fs.remove_tree(vdir)?
+    }
+    std.sys.Fs.make_dir_all(snap)?
+    let rf = std.path.join(harness, p.rule_file)
+    let rule_present = false
+    if std.sys.Fs.exists(rf) catch { _ => false } {
+        let bytes = std.sys.Fs.read(rf)?
+        let parsed: Option<str> = try std.bytes.to_str(bytes)
+        if parsed is .None { return false }
+        match soom.rule.block_state(parsed ?? "") {
+            .Malformed => return false,
+            .Absent => {}
+            .Present { body } => {
+                rule_present = true
+                std.sys.Fs.write_atomic(std.path.join(snap, "${p.rule_file}.block"), std.bytes.of_str(body))?
+            }
+        }
+    }
+    let ids: Vec<str> = Vec.new()
+    let sd = std.path.join(harness, p.skill_dir)
+    if std.sys.Fs.exists(sd) catch { _ => false } {
+        let entries = std.sys.Fs.list(sd)?
+        for e in entries {
+            if e.kind is .Dir {
+                let id = e.name.clone()
+                let src_file = std.path.join(sd, std.path.join(id, "SKILL.md"))
+                let dst_dir = std.path.join(snap, std.path.join(p.skill_dir, id))
+                std.sys.Fs.make_dir_all(dst_dir)?
+                let body = read_optional(src_file)
+                if body is .Some(text) {
+                    std.sys.Fs.write_atomic(std.path.join(dst_dir, "SKILL.md"), std.bytes.of_str(text))?
+                }
+                ids.push(id)
+            }
+        }
+    }
+    ids.sort()
+    let m = Manifest { seq, created_at: now_ns, rule_present, skills: ids }
+    let mtext = std.json.encode<Manifest>(m)
+    mtext.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(vdir, "manifest.json"), std.bytes.of_str(mtext))?
+    true
+}
+
+pub fn capture(state: str, seq: u64, harness: str, p: soom.policy.Policy, now_ns: u64) -> bool needs { std.sys.Fs } {
+    let r: Result<bool, std.sys.IoError> = try capture_inner(state, seq, harness, p, now_ns)
+    match r {
+        .Ok(v) => v,
+        .Err(_) => false,
+    }
+}
+
+priv fn restore_inner(state: str, seq: u64, harness: str, p: soom.policy.Policy) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let vdir = version_dir(state, seq)
+    let snap = std.path.join(vdir, "snapshot")
+    let mtext = read_optional(std.path.join(vdir, "manifest.json"))
+    if mtext is .None { return false }
+    let decoded: Option<Manifest> = try std.json.decode<Manifest>(mtext ?? "")
+    if decoded is .None { return false }
+    let m = decoded ?? Manifest { seq, created_at: 0, rule_present: false, skills: Vec.new() }
+
+    if m.rule_present {
+        let body_opt = read_optional(std.path.join(snap, "${p.rule_file}.block"))
+        if body_opt is .None { return false }
+        let body = body_opt ?? ""
+        if !soom.rule.write_block(harness, p.rule_file, body)? { return false }
+    } else {
+        if !soom.rule.remove_from_harness(harness, p.rule_file)? { return false }
+    }
+
+    let sd = std.path.join(harness, p.skill_dir)
+    let keep: std.Set<str> = std.Set.new()
+    for id in m.skills {
+        keep.insert(id.clone())
+    }
+    if std.sys.Fs.exists(sd) catch { _ => false } {
+        let entries = std.sys.Fs.list(sd)?
+        for e in entries {
+            if e.kind is .Dir && !keep.contains(e.name) {
+                std.sys.Fs.remove_tree(std.path.join(sd, e.name))?
+            }
+        }
+    }
+    for id in m.skills {
+        let src_file = std.path.join(snap, std.path.join(p.skill_dir, std.path.join(id, "SKILL.md")))
+        let dst_dir = std.path.join(sd, id)
+        std.sys.Fs.make_dir_all(dst_dir)?
+        let body = read_optional(src_file)
+        if body is .Some(text) {
+            std.sys.Fs.write_atomic(std.path.join(dst_dir, "SKILL.md"), std.bytes.of_str(text))?
+        }
+    }
+    true
+}
+
+pub fn restore(state: str, seq: u64, harness: str, p: soom.policy.Policy) -> bool needs { std.sys.Fs } {
+    let r: Result<bool, std.sys.IoError> = try restore_inner(state, seq, harness, p)
+    match r {
+        .Ok(v) => v,
+        .Err(_) => false,
+    }
+}
+
+pub fn init(state: str, harness: str, p: soom.policy.Policy, now_ns: u64) -> bool needs { std.sys.Fs } {
+    if !capture(state, 0, harness, p, now_ns) { return false }
+    let l = Ledger { current: 0, next_seq: 1, events: Vec.new() }
+    let r: Result<(), std.sys.IoError> = try write_ledger(state, l)
+    match r {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn apply_one_inner(state: str, harness: str, p: soom.policy.Policy, c: soom.model.Candidate, now_ns: u64) -> Option<u64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    // A malformed managed block blocks every apply: no faithful snapshot or revert is possible.
+    let rf = std.path.join(harness, p.rule_file)
+    if std.sys.Fs.exists(rf) catch { _ => false } {
+        let bytes = std.sys.Fs.read(rf)?
+        let parsed: Option<str> = try std.bytes.to_str(bytes)
+        if parsed is .None { return .None }
+        match soom.rule.block_state(parsed ?? "") {
+            .Malformed => return .None,
+            _ => {}
+        }
+    }
+    let ledger = read_ledger(state)
+    let prev = ledger.current
+    let new_seq = ledger.next_seq
+    match c.kind {
+        .Rule => {
+            if !soom.rule.write_block(harness, p.rule_file, c.content)? { return .None }
+        }
+        .Skill => {
+            let path = std.path.join(harness, c.target)
+            let parent = std.path.parent(path) catch { _ => "" }
+            if parent.len() > 0 { std.sys.Fs.make_dir_all(parent)? }
+            std.sys.Fs.write_atomic(path, std.bytes.of_str(c.content))?
+        }
+    }
+    let cap_res: Result<bool, std.sys.IoError> = try capture_inner(state, new_seq, harness, p, now_ns)
+    let captured = match cap_res {
+        .Ok(v) => v,
+        .Err(_) => false,
+    }
+    if !captured {
+        let _ = try restore_inner(state, prev, harness, p)
+        return .None
+    }
+    let evs2 = ledger.events.clone()
+    evs2.push(LedgerEvent { op: "applied".clone(), seq: new_seq, at: now_ns })
+    let l2 = Ledger { current: new_seq, next_seq: new_seq + 1, events: evs2 }
+    let wr: Result<(), std.sys.IoError> = try write_ledger(state, l2)
+    match wr {
+        .Ok(_) => {}
+        .Err(_) => {
+            let _ = try restore_inner(state, prev, harness, p)
+            return .None
+        }
+    }
+    .Some(new_seq)
+}
+
+pub fn apply_one(state: str, harness: str, p: soom.policy.Policy, c: soom.model.Candidate, now_ns: u64) -> Option<u64> needs { std.sys.Fs } {
+    let r: Result<Option<u64>, std.sys.IoError> = try apply_one_inner(state, harness, p, c, now_ns)
+    match r {
+        .Ok(v) => v,
+        .Err(_) => .None,
+    }
+}
+
+pub fn revert_to(state: str, harness: str, p: soom.policy.Policy, target: u64, now_ns: u64) -> bool needs { std.sys.Fs } {
+    let ledger = read_ledger(state)
+    if target >= ledger.next_seq { return false }
+    if !restore(state, target, harness, p) { return false }
+    let evs2 = ledger.events.clone()
+    evs2.push(LedgerEvent { op: "reverted".clone(), seq: target, at: now_ns })
+    let l2 = Ledger { current: target, next_seq: ledger.next_seq, events: evs2 }
+    let r: Result<(), std.sys.IoError> = try write_ledger(state, l2)
+    match r {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
