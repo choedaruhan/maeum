@@ -1,0 +1,130 @@
+namespace soom.rule
+
+pub const BEGIN: str = "<!-- soom:begin -->"
+pub const END: str = "<!-- soom:end -->"
+
+@derive(std.Eq, std.Show)
+pub enum BlockState {
+    Absent,
+    Present { body: str },
+    Malformed,
+}
+
+priv enum Loc {
+    Absent,
+    Present { begin_line: u64, body_start: u64, end_start: u64 },
+    Malformed,
+}
+
+priv fn find_at(text: str, needle: str, from: u64) -> Option<u64> {
+    let o: Option<u64> = try text.find_from(needle, from)
+    o
+}
+
+priv fn locate(text: str) -> Loc {
+    let b = find_at(text, BEGIN, 0)
+    let e = find_at(text, END, 0)
+    if b is .None && e is .None { return .Absent }
+    if b is .None || e is .None { return .Malformed }
+    let bi = b ?? 0
+    let first_end = e ?? 0
+    if first_end < bi { return .Malformed }
+    let after_begin = bi + BEGIN.len()
+    if after_begin >= text.len() || text.byte(after_begin) != '\n' { return .Malformed }
+    let body_start = after_begin + 1
+    let e2 = find_at(text, END, body_start)
+    if e2 is .None { return .Malformed }
+    let ei = e2 ?? 0
+    if ei <= body_start { return .Malformed }
+    if text.byte(ei - 1) != '\n' { return .Malformed }
+    let tail_from = ei + END.len()
+    if find_at(text, BEGIN, tail_from) is .Some(_) { return .Malformed }
+    if find_at(text, END, tail_from) is .Some(_) { return .Malformed }
+    .Present { begin_line: bi, body_start, end_start: ei }
+}
+
+pub fn block_state(text: str) -> BlockState {
+    match locate(text) {
+        .Absent => .Absent,
+        .Present { body_start, end_start, .. } => .Present { body: text[body_start..end_start - 1].clone() },
+        .Malformed => .Malformed,
+    }
+}
+
+pub fn replace_block(text: str, body: str) -> Option<str> {
+    match locate(text) {
+        .Malformed => .None,
+        .Absent => {
+            let out = text.clone()
+            if out.len() == 0 {
+                // append straight away
+            } else if out.ends_with("\n") {
+                out.push("\n")
+            } else {
+                out.push("\n\n")
+            }
+            out.push(BEGIN)
+            out.push("\n")
+            out.push(body)
+            out.push("\n")
+            out.push(END)
+            out.push("\n")
+            .Some(out)
+        }
+        .Present { body_start, end_start, .. } => {
+            let out = text[0..body_start].clone()
+            out.push(body)
+            out.push("\n")
+            out.push(text[end_start..text.len()].clone())
+            .Some(out)
+        }
+    }
+}
+
+pub fn strip_block(text: str) -> Option<str> {
+    match locate(text) {
+        .Malformed => .None,
+        .Absent => .Some(text.clone()),
+        .Present { begin_line, end_start, .. } => {
+            let end_line_end = end_start + END.len()
+            let cut_end = if end_line_end < text.len() && text.byte(end_line_end) == '\n' { end_line_end + 1 } else { end_line_end }
+            let out = text[0..begin_line].clone()
+            out.push(text[cut_end..text.len()].clone())
+            .Some(out)
+        }
+    }
+}
+
+pub fn write_block(harness: str, rule_file: str, body: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(harness, rule_file)
+    let cur: str = if std.sys.Fs.exists(path) catch { _ => false } {
+        let bytes = std.sys.Fs.read(path)?
+        let parsed: Option<str> = try std.bytes.to_str(bytes)
+        if parsed is .None { return false }
+        parsed ?? ""
+    } else {
+        ""
+    }
+    let next_opt = replace_block(cur, body)
+    if next_opt is .None { return false }
+    let next = next_opt ?? ""
+    if next == cur { return true }
+    std.sys.Fs.make_dir_all(harness)?
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(next))?
+    true
+}
+
+pub fn remove_from_harness(harness: str, rule_file: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(harness, rule_file)
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return true }
+    let bytes = std.sys.Fs.read(path)?
+    let parsed: Option<str> = try std.bytes.to_str(bytes)
+    if parsed is .None { return false }
+    let cur = parsed ?? ""
+    let next_opt = strip_block(cur)
+    if next_opt is .None { return false }
+    let next = next_opt ?? ""
+    if next == cur { return true }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(next))?
+    true
+}
