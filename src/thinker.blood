@@ -1,0 +1,33 @@
+namespace soom.thinker
+
+/// The thinking boundary: the organism's body asks, something intelligent answers.
+pub service Thinker {
+    /// `brief_path` holds the brief text (`brief_json`); return the response text if it exists.
+    fn think(brief_path: str, response_path: str, brief_json: str) -> Option<str>;
+}
+
+/// Default layer: the brief is written to `brief_path` when absent, and the response is read from
+/// `response_path` when an outside agent has written it.
+pub layer Thinker.AgentInbox: Thinker needs { std.sys.Fs } {
+    fn think(brief_path: str, response_path: str, brief_json: str) -> Option<str> {
+        let exists: bool = std.sys.Fs.exists(brief_path) catch { _ => false }
+        if !exists {
+            let parent = std.path.parent(brief_path) catch { _ => "" }
+            if parent.len() > 0 {
+                let _mk: bool = try { std.sys.Fs.make_dir_all(parent)?; true } catch { _ => false }
+            }
+            let _wr: bool = try { std.sys.Fs.write_atomic(brief_path, std.bytes.of_str(brief_json))?; true } catch { _ => false }
+        }
+        let has_resp: bool = std.sys.Fs.exists(response_path) catch { _ => false }
+        if !has_resp { return .None }
+        let text = std.sys.Fs.read_text(response_path) catch { _ => return .None }
+        .Some(text)
+    }
+}
+
+/// Test layer: returns the seeded response without touching the filesystem.
+pub layer Thinker.Fake(move response: Option<str>): Thinker {
+    fn think(_brief_path: str, _response_path: str, _brief_json: str) -> Option<str> {
+        response.clone()
+    }
+}

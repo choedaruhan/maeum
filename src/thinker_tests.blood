@@ -1,0 +1,32 @@
+namespace soom.thinker
+
+test "agent inbox writes brief and waits for response" {
+    provide { std.sys.MemFs } {
+        provide { soom.thinker.Thinker.AgentInbox } {
+            let r = soom.thinker.Thinker.think("/inbox/brief-1.json", "/inbox/response-1.json", "{\"a\":1}")
+            assert r.is_none()
+            let brief = std.sys.Fs.read_text("/inbox/brief-1.json")?
+            assert brief == "{\"a\":1}"
+            std.sys.Fs.write_atomic("/inbox/brief-1.json", std.bytes.of_str("old"))?
+            let r2 = soom.thinker.Thinker.think("/inbox/brief-1.json", "/inbox/response-1.json", "{\"a\":2}")
+            assert r2.is_none()
+            assert std.sys.Fs.read_text("/inbox/brief-1.json")? == "old"
+            std.sys.Fs.write_atomic("/inbox/response-1.json", std.bytes.of_str("R"))?
+            let r3 = soom.thinker.Thinker.think("/inbox/brief-1.json", "/inbox/response-1.json", "{\"a\":2}")
+            assert r3 == .Some("R")
+        }
+    }
+}
+
+test "fake thinker returns seeded response" {
+    provide { std.sys.MemFs } {
+        provide { soom.thinker.Thinker.Fake(.Some("X")) } {
+            let r = soom.thinker.Thinker.think("/nope/brief.json", "/nope/response.json", "{}")
+            assert r == .Some("X")
+        }
+        provide { soom.thinker.Thinker.Fake(.None) } {
+            let r = soom.thinker.Thinker.think("/nope/brief.json", "/nope/response.json", "{}")
+            assert r.is_none()
+        }
+    }
+}

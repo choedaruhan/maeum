@@ -1,0 +1,186 @@
+namespace soom.journal
+
+@derive(std.Json)
+priv struct OpenLine {
+    op: str,
+    id: str,
+    cycle: u64,
+    kind: str,
+    text: str,
+    evidence: Vec<str>,
+    ask_human: bool,
+    created_at: u64,
+}
+
+@derive(std.Json)
+priv struct ResolveLine {
+    op: str,
+    id: str,
+    cycle: u64,
+    answer: str,
+    evidence: Vec<str>,
+    resolved_at: u64,
+}
+
+@derive(std.Json)
+priv struct DropLine {
+    op: str,
+    id: str,
+    cycle: u64,
+    reason: str,
+    resolved_at: u64,
+}
+
+priv fn entries_path(state: str) -> str {
+    std.path.join(state, "journal/entries.jsonl")
+}
+
+priv fn append_text(state: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.join(state, "journal")
+    std.sys.Fs.make_dir_all(dir)?
+    let path = std.path.join(dir, "entries.jsonl")
+    let cur = std.sys.Fs.read_text(path) catch { _ => "" }
+    let out = cur.clone()
+    out.push(text)
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+pub fn list(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = entries_path(state)
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return Vec.new() }
+    let bytes = std.sys.Fs.read(path)?
+    let text: str = std.bytes.to_str(bytes) ?? ""
+    let out: Vec<soom.model.JournalEntry> = Vec.new()
+    let idx: std.Map<str, u64> = std.Map.new()
+    for line in text.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let pv = soom.jsonutil.parse(t)
+        if pv is .None { continue }
+        let v = pv ?? std.json.Value.Null
+        if !std.json.Value.is_object(v) { continue }
+        let op = soom.jsonutil.as_str(soom.jsonutil.field(v, "op")) ?? ""
+        let id = soom.jsonutil.as_str(soom.jsonutil.field(v, "id")) ?? ""
+        if id.len() == 0 { continue }
+        if op == "open" {
+            let kind = soom.model.parse_entry_kind(soom.jsonutil.as_str(soom.jsonutil.field(v, "kind")) ?? "") ?? .Question
+            let e = soom.model.JournalEntry {
+                id: id.clone(),
+                cycle: soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0,
+                kind,
+                text: soom.jsonutil.as_str(soom.jsonutil.field(v, "text")) ?? "",
+                evidence: soom.jsonutil.as_str_vec(soom.jsonutil.field(v, "evidence")) ?? Vec.new(),
+                ask_human: soom.jsonutil.as_bool(soom.jsonutil.field(v, "ask_human")) ?? false,
+                status: .Open,
+                created_at: soom.jsonutil.as_u64(soom.jsonutil.field(v, "created_at")) ?? 0,
+                resolved_cycle: .None,
+                answer: .None,
+                drop_reason: .None,
+            }
+            out.push(e)
+            idx.insert(id, out.len() - 1)
+        } else if op == "resolve" {
+            let at = idx.lookup(id)
+            if at is .Some(k) {
+                if out[k].status is .Open {
+                    out[k].status = .Answered
+                    out[k].answer = .Some(soom.jsonutil.as_str(soom.jsonutil.field(v, "answer")) ?? "")
+                    out[k].resolved_cycle = .Some(soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0)
+                }
+            }
+        } else if op == "drop" {
+            let at = idx.lookup(id)
+            if at is .Some(k) {
+                if out[k].status is .Open {
+                    out[k].status = .Dropped
+                    out[k].drop_reason = .Some(soom.jsonutil.as_str(soom.jsonutil.field(v, "reason")) ?? "")
+                    out[k].resolved_cycle = .Some(soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0)
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn open(state: str, cycle: u64, kind: soom.model.EntryKind, text: str, evidence: [str], ask_human: bool, now_ns: u64) -> soom.model.JournalEntry needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = list(state)?
+    let n: u64 = 0
+    for e in all {
+        if e.cycle == cycle { n += 1 }
+    }
+    let id = "q_${cycle}_${n + 1}"
+    let ev: Vec<str> = evidence.to_vec()
+    let line = OpenLine {
+        op: "open",
+        id: id.clone(),
+        cycle,
+        kind: soom.model.entry_kind_str(kind),
+        text: text.clone(),
+        evidence: ev.clone(),
+        ask_human,
+        created_at: now_ns,
+    }
+    append_text(state, std.json.encode<OpenLine>(line))?
+    soom.model.JournalEntry {
+        id,
+        cycle,
+        kind,
+        text: text.clone(),
+        evidence: ev,
+        ask_human,
+        status: .Open,
+        created_at: now_ns,
+        resolved_cycle: .None,
+        answer: .None,
+        drop_reason: .None,
+    }
+}
+
+pub fn resolve(state: str, id: str, answer: str, evidence: [str], cycle: u64, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = list(state)?
+    let found = false
+    for e in all {
+        if e.id == id && e.status is .Open { found = true }
+    }
+    if !found { return false }
+    let line = ResolveLine {
+        op: "resolve",
+        id: id.clone(),
+        cycle,
+        answer: answer.clone(),
+        evidence: evidence.to_vec(),
+        resolved_at: now_ns,
+    }
+    append_text(state, std.json.encode<ResolveLine>(line))?
+    true
+}
+
+pub fn drop(state: str, id: str, reason: str, cycle: u64, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = list(state)?
+    let found = false
+    for e in all {
+        if e.id == id && e.status is .Open { found = true }
+    }
+    if !found { return false }
+    let line = DropLine {
+        op: "drop",
+        id: id.clone(),
+        cycle,
+        reason: reason.clone(),
+        resolved_at: now_ns,
+    }
+    append_text(state, std.json.encode<DropLine>(line))?
+    true
+}
+
+pub fn prune_stale(state: str, max_age_ns: u64, cycle: u64, now_ns: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = list(state)?
+    let count: u64 = 0
+    for e in all {
+        if e.status is .Open && now_ns > e.created_at && now_ns - e.created_at > max_age_ns {
+            if drop(state, e.id, "stale", cycle, now_ns)? { count += 1 }
+        }
+    }
+    count
+}

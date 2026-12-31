@@ -1,0 +1,64 @@
+namespace soom.jsonutil
+
+pub fn field(v: std.json.Value, key: str) -> std.json.Value {
+    std.json.Value.get(v, key) catch { NotFound { .. } => std.json.Value.Null }
+}
+
+pub fn as_str(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone()),
+        _ => .None,
+    }
+}
+
+pub fn as_u64(v: std.json.Value) -> Option<u64> {
+    match v {
+        .Number { value } => {
+            let n: Option<u64> = try std.num.parse_u64(value.text)
+            n
+        }
+        _ => .None,
+    }
+}
+
+pub fn as_f64(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => {
+            let n: Option<f64> = try std.num.parse_f64(value.text)
+            n
+        }
+        _ => .None,
+    }
+}
+
+pub fn as_bool(v: std.json.Value) -> Option<bool> {
+    match v {
+        .Bool { value } => .Some(value),
+        _ => .None,
+    }
+}
+
+pub fn as_str_vec(v: std.json.Value) -> Option<Vec<str>> {
+    match v {
+        .List { items } => {
+            let out: Vec<str> = Vec.new()
+            for it in items.slice(0, items.len()) {
+                let s = as_str(it.clone()) ?? return .None
+                out.push(s)
+            }
+            .Some(out)
+        }
+        _ => .None,
+    }
+}
+
+pub fn parse(text: str) -> Option<std.json.Value> {
+    let v: std.json.Value = std.json.decode<std.json.Value>(text) catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(v)
+}
+
+pub fn encode(v: std.json.Value) -> str {
+    std.json.encode<std.json.Value>(v)
+}
