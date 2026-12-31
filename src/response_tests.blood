@@ -90,3 +90,53 @@ test "bad candidates" {
     let missing_target = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","content":"y"}]}"#
     assert maeum.response.parse_response(missing_target, 1, .Breathe) == .Err(.BadCandidate)
 }
+
+test "parse seeds in any mode" {
+    let text = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B"}]}"#
+    let r = maeum.response.parse_response(text, 1, .Breathe)
+    assert r.is_ok()
+    let resp = match r {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp.seeds.len() == 1
+    assert resp.seeds[0].title == "T"
+    assert resp.seeds[0].body == "B"
+    let r2 = maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[]}"#, 1, .Breathe)
+    let resp2 = match r2 {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp2.seeds.len() == 0
+}
+
+test "learn mode forbids candidates" {
+    let ok = maeum.response.parse_response(r#"{"cycle":1,"mode":"learn","journal":[],"candidates":[],"seeds":[]}"#, 1, .Learn)
+    assert ok.is_ok()
+    let okr = match ok {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert okr.kind == .Learn
+    let cand = r#"{"cycle":1,"mode":"learn","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","target":"AGENTS.md#maeum","content":"x"}],"seeds":[]}"#
+    assert maeum.response.parse_response(cand, 1, .Learn) == .Err(.CandidatesNotAllowed)
+    let sleepcand = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","target":"AGENTS.md#maeum","content":"x"}]}"#
+    assert maeum.response.parse_response(sleepcand, 1, .Sleep) == .Err(.SleepHasCandidates)
+}
+
+test "bad seeds are rejected" {
+    let a = r#"{"cycle":1,"mode":"breathe","seeds":"x"}"#
+    assert maeum.response.parse_response(a, 1, .Breathe) == .Err(.BadSeed)
+    let b = r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"T"}]}"#
+    assert maeum.response.parse_response(b, 1, .Breathe) == .Err(.BadSeed)
+    let c = r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"T","body":5}]}"#
+    assert maeum.response.parse_response(c, 1, .Breathe) == .Err(.BadSeed)
+    let d = r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"T","body":""}]}"#
+    let dr = maeum.response.parse_response(d, 1, .Breathe)
+    assert dr.is_ok()
+    let drv = match dr {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert drv.seeds.len() == 1
+}

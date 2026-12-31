@@ -9,6 +9,8 @@ pub enum ResponseError {
     BadJournalOp,
     BadCandidate,
     SleepHasCandidates,
+    CandidatesNotAllowed,
+    BadSeed,
 }
 
 @derive(std.Eq, std.Copy, std.Show)
@@ -36,6 +38,7 @@ pub struct Response {
     pub kind: maeum.model.CycleKind,
     pub journal: Vec<JournalOp>,
     pub candidates: Vec<maeum.model.Candidate>,
+    pub seeds: Vec<maeum.model.SeedDraft>,
 }
 
 pub fn error_text(e: ResponseError) -> str {
@@ -47,6 +50,8 @@ pub fn error_text(e: ResponseError) -> str {
         .BadJournalOp => "bad_journal_op",
         .BadCandidate => "bad_candidate",
         .SleepHasCandidates => "sleep_has_candidates",
+        .CandidatesNotAllowed => "candidates_not_allowed",
+        .BadSeed => "bad_seed",
     }
 }
 
@@ -147,6 +152,13 @@ priv fn parse_candidate(v: std.json.Value) -> Result<maeum.model.Candidate, Resp
     .Ok(maeum.model.Candidate { id, kind, title, rationale, evidence: ev, target, content })
 }
 
+priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseError> {
+    if !std.json.Value.is_object(v) { return .Err(.BadSeed) }
+    let title = match required_str(v, "title") { .Ok(x) => x, .Err(_) => return .Err(.BadSeed) }
+    let body = match required_str(v, "body") { .Ok(x) => x, .Err(_) => return .Err(.BadSeed) }
+    .Ok(maeum.model.SeedDraft { title, body })
+}
+
 pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maeum.model.CycleKind) -> Result<Response, ResponseError> {
     let pv = maeum.jsonutil.parse(text)
     if pv is .None { return .Err(.BadJson) }
@@ -199,6 +211,24 @@ pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maeum.model
         }
     }
 
+    let seeds: Vec<maeum.model.SeedDraft> = Vec.new()
+    let sv = maeum.jsonutil.field(v, "seeds")
+    if !(sv is .Null) {
+        match sv {
+            .List { items } => {
+                for it in items.slice(0, items.len()) {
+                    let sd = match parse_seed(it.clone()) {
+                        .Ok(x) => x,
+                        .Err(e) => return .Err(e),
+                    }
+                    seeds.push(sd)
+                }
+            }
+            _ => return .Err(.BadSeed),
+        }
+    }
+
     if expected_kind is .Sleep && candidates.len() > 0 { return .Err(.SleepHasCandidates) }
-    .Ok(Response { cycle: cyc, kind, journal, candidates })
+    if expected_kind is .Learn && candidates.len() > 0 { return .Err(.CandidatesNotAllowed) }
+    .Ok(Response { cycle: cyc, kind, journal, candidates, seeds })
 }
