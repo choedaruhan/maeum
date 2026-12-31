@@ -1,0 +1,97 @@
+namespace soom.candidates
+
+pub fn valid_id(id: str) -> bool {
+    let n = id.len()
+    if n == 0 || n > 48 { return false }
+    for i in 0..n {
+        let b = id.byte(i)
+        let lower = b >= 'a' && b <= 'z'
+        let digit = b >= '0' && b <= '9'
+        let extra = i > 0 && (b == '_' || b == '-')
+        if !(lower || digit || extra) { return false }
+    }
+    true
+}
+
+pub fn rule_target(p: soom.policy.Policy) -> str {
+    "${p.rule_file}#${p.rule_block}"
+}
+
+pub fn skill_target(p: soom.policy.Policy, id: str) -> str {
+    std.path.join(p.skill_dir, "${id}/SKILL.md")
+}
+
+pub fn validate(c: soom.model.Candidate, p: soom.policy.Policy) -> Option<str> {
+    if !valid_id(c.id) { return .Some("bad_id") }
+    match c.kind {
+        .Rule => {
+            if !soom.paths.is_safe_rel(p.rule_file) { return .Some("unsafe_path") }
+            if c.target != rule_target(p) { return .Some("bad_target") }
+            if c.content.len() == 0 { return .Some("empty_content") }
+            if c.content.lines().len() > p.budgets.max_rule_lines { return .Some("rule_too_long") }
+            .None
+        }
+        .Skill => {
+            if !soom.paths.is_safe_rel(c.target) { return .Some("unsafe_path") }
+            if c.target != skill_target(p, c.id) { return .Some("bad_target") }
+            if c.content.len() == 0 { return .Some("empty_content") }
+            .None
+        }
+    }
+}
+
+priv fn lstat_opt(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) catch { _ => return .None }
+    .Some(st)
+}
+
+pub fn check_target_path(harness: str, rel: str) -> Option<str> needs { std.sys.Fs } {
+    if !soom.paths.is_safe_rel(rel) { return .Some("unsafe_path") }
+    let cur = harness.clone()
+    for part in rel.split("/") {
+        cur.push("/")
+        cur.push(part)
+        let st = lstat_opt(cur)
+        if st is .Some(s) {
+            if s.kind is .Symlink { return .Some("symlink") }
+        }
+    }
+    .None
+}
+
+@derive(std.Json)
+priv struct Manifest {
+    id: str,
+    cycle: u64,
+    kind: str,
+    title: str,
+    rationale: str,
+    evidence: Vec<str>,
+    target: str,
+    bytes: u64,
+}
+
+pub fn quarantine(state: str, cycle: u64, c: soom.model.Candidate, p: soom.policy.Policy) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let qdir = std.path.join(state, "quarantine")
+    let dir = std.path.join(qdir, c.id)
+    std.sys.Fs.make_dir_all(dir)?
+    let m = Manifest {
+        id: c.id.clone(),
+        cycle,
+        kind: soom.model.candidate_kind_str(c.kind).clone(),
+        title: c.title.clone(),
+        rationale: c.rationale.clone(),
+        evidence: c.evidence.clone(),
+        target: c.target.clone(),
+        bytes: c.content.len(),
+    }
+    let mtext = std.json.encode<Manifest>(m)
+    mtext.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(dir, "manifest.json"), std.bytes.of_str(mtext))?
+    let rel = if c.kind is .Rule { p.rule_file.clone() } else { c.target.clone() }
+    let files_dir = std.path.join(dir, "files")
+    let full = std.path.join(files_dir, rel)
+    let parent = std.path.parent(full) catch { _ => "" }
+    if parent.len() > 0 { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write_atomic(full, std.bytes.of_str(c.content))?
+}
