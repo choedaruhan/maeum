@@ -1,0 +1,256 @@
+namespace soom.policy
+
+@derive(std.Eq, std.Show)
+pub struct CheckSpec {
+    pub name: str,
+    pub cmd: Vec<str>,
+    pub metric_json: Option<str>,
+    pub must_not_regress: bool,
+    pub timeout_ms: u64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Budgets {
+    pub max_candidates_per_cycle: u64,
+    pub max_changed_bytes_per_cycle: u64,
+    pub max_rule_lines: u64,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Policy {
+    pub harness: str,
+    pub rule_file: str,
+    pub rule_block: str,
+    pub skill_dir: str,
+    pub budgets: Budgets,
+    pub checks: Vec<CheckSpec>,
+    pub question_max_age_days: u64,
+    pub retain_cycles: u64,
+}
+
+pub fn default_policy(harness_abs: str) -> Policy {
+    Policy {
+        harness: harness_abs.clone(),
+        rule_file: "AGENTS.md",
+        rule_block: "soom",
+        skill_dir: "skills/soom",
+        budgets: Budgets {
+            max_candidates_per_cycle: 3,
+            max_changed_bytes_per_cycle: 8192,
+            max_rule_lines: 80,
+        },
+        checks: Vec.new(),
+        question_max_age_days: 14,
+        retain_cycles: 50,
+    }
+}
+
+pub fn harness_path(p: Policy, rel: str) -> str {
+    std.path.join(p.harness, rel)
+}
+
+priv fn jfield(v: std.json.Value, key: str) -> std.json.Value {
+    std.json.Value.get(v, key) catch { NotFound { .. } => std.json.Value.Null }
+}
+
+priv fn as_str(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone()),
+        _ => .None,
+    }
+}
+
+priv fn as_bool(v: std.json.Value) -> Option<bool> {
+    match v {
+        .Bool { value } => .Some(value),
+        _ => .None,
+    }
+}
+
+priv fn as_u64(v: std.json.Value) -> Option<u64> {
+    match v {
+        .Number { value } => {
+            let n: Option<u64> = try std.num.parse_u64(value.text)
+            n
+        },
+        _ => .None,
+    }
+}
+
+priv fn as_str_list(v: std.json.Value) -> Option<Vec<str>> {
+    match v {
+        .List { items } => {
+            let out: Vec<str> = Vec.new()
+            for it in items.slice(0, items.len()) {
+                let s = as_str(it.clone()) ?? return .None
+                out.push(s)
+            }
+            .Some(out)
+        }
+        _ => .None,
+    }
+}
+
+priv fn split_rule_ref(raw: str) -> Option<(str, str)> {
+    let at = raw.find("#") catch { NotFound { .. } => return .None }
+    if at == 0 || at + 1 >= raw.len() { return .None }
+    .Some((raw[0..at].clone(), raw[at + 1..raw.len()].clone()))
+}
+
+priv fn parse_check(v: std.json.Value) -> Option<CheckSpec> {
+    if !std.json.Value.is_object(v) { return .None }
+    let name = as_str(jfield(v, "name")) ?? return .None
+    let cmd = as_str_list(jfield(v, "cmd")) ?? return .None
+    let metric: Option<str> = match jfield(v, "metric_json") {
+        .Null => .None,
+        other => .Some(as_str(other) ?? return .None),
+    }
+    let mnr = match jfield(v, "must_not_regress") {
+        .Null => false,
+        other => as_bool(other) ?? return .None,
+    }
+    let timeout = match jfield(v, "timeout_ms") {
+        .Null => 120000,
+        other => as_u64(other) ?? return .None,
+    }
+    .Some(CheckSpec {
+        name,
+        cmd,
+        metric_json: metric,
+        must_not_regress: mnr,
+        timeout_ms: timeout,
+    })
+}
+
+pub fn parse_policy(text: str) -> Option<Policy> {
+    let v: std.json.Value = std.json.decode<std.json.Value>(text) catch {
+        std.json.Bad { .. } => return .None,
+    }
+    if !std.json.Value.is_object(v) { return .None }
+    let harness = as_str(jfield(v, "harness")) ?? ""
+    let p = default_policy(harness)
+
+    let managed = jfield(v, "managed")
+    if !(managed is .Null) {
+        if !std.json.Value.is_object(managed) { return .None }
+        let rule = jfield(managed, "rule")
+        if !(rule is .Null) {
+            let raw = as_str(rule) ?? return .None
+            let parts = split_rule_ref(raw) ?? return .None
+            p.rule_file = parts.0
+            p.rule_block = parts.1
+        }
+        let sd = jfield(managed, "skill_dir")
+        if !(sd is .Null) {
+            let s = as_str(sd) ?? return .None
+            if !soom.paths.is_safe_rel(s) { return .None }
+            p.skill_dir = s
+        }
+    }
+
+    let budgets = jfield(v, "budgets")
+    if !(budgets is .Null) {
+        if !std.json.Value.is_object(budgets) { return .None }
+        let a = jfield(budgets, "max_candidates_per_cycle")
+        if !(a is .Null) { p.budgets.max_candidates_per_cycle = as_u64(a) ?? return .None }
+        let b = jfield(budgets, "max_changed_bytes_per_cycle")
+        if !(b is .Null) { p.budgets.max_changed_bytes_per_cycle = as_u64(b) ?? return .None }
+        let c = jfield(budgets, "max_rule_lines")
+        if !(c is .Null) { p.budgets.max_rule_lines = as_u64(c) ?? return .None }
+    }
+
+    let checks_v = jfield(v, "checks")
+    if !(checks_v is .Null) {
+        match checks_v {
+            .List { items } => {
+                for it in items.slice(0, items.len()) {
+                    let cs = parse_check(it.clone()) ?? return .None
+                    p.checks.push(move cs)
+                }
+            }
+            _ => return .None,
+        }
+    }
+
+    let age = jfield(v, "question_max_age_days")
+    if !(age is .Null) { p.question_max_age_days = as_u64(age) ?? return .None }
+    let retain = jfield(v, "retain_cycles")
+    if !(retain is .Null) { p.retain_cycles = as_u64(retain) ?? return .None }
+
+    .Some(p)
+}
+
+@derive(std.Json)
+priv struct EncManaged {
+    rule: str,
+    skill_dir: str,
+}
+
+@derive(std.Json)
+priv struct EncBudgets {
+    max_candidates_per_cycle: u64,
+    max_changed_bytes_per_cycle: u64,
+    max_rule_lines: u64,
+}
+
+@derive(std.Json)
+priv struct EncCheck {
+    name: str,
+    cmd: Vec<str>,
+    metric_json: Option<str>,
+    must_not_regress: bool,
+    timeout_ms: u64,
+}
+
+@derive(std.Json)
+priv struct EncPolicy {
+    harness: str,
+    managed: EncManaged,
+    budgets: EncBudgets,
+    checks: Vec<EncCheck>,
+    question_max_age_days: u64,
+    retain_cycles: u64,
+}
+
+pub fn encode_policy(p: Policy) -> str {
+    let checks: Vec<EncCheck> = Vec.new()
+    for c in p.checks {
+        checks.push(EncCheck {
+            name: c.name.clone(),
+            cmd: c.cmd.clone(),
+            metric_json: c.metric_json.clone(),
+            must_not_regress: c.must_not_regress,
+            timeout_ms: c.timeout_ms,
+        })
+    }
+    let e = EncPolicy {
+        harness: p.harness.clone(),
+        managed: EncManaged {
+            rule: "${p.rule_file}#${p.rule_block}",
+            skill_dir: p.skill_dir.clone(),
+        },
+        budgets: EncBudgets {
+            max_candidates_per_cycle: p.budgets.max_candidates_per_cycle,
+            max_changed_bytes_per_cycle: p.budgets.max_changed_bytes_per_cycle,
+            max_rule_lines: p.budgets.max_rule_lines,
+        },
+        checks,
+        question_max_age_days: p.question_max_age_days,
+        retain_cycles: p.retain_cycles,
+    }
+    let out = std.json.encode<EncPolicy>(e)
+    out.push("\n")
+    out
+}
+
+pub fn load_policy(state: str) -> Option<Policy> needs { std.sys.Fs } {
+    let path = std.path.join(state, "policy.json")
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let text = std.sys.Fs.read_text(path) catch { _ => return .None }
+    parse_policy(text)
+}
+
+pub fn write_policy(state: str, p: Policy) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(state)?
+    std.sys.write_text(std.path.join(state, "policy.json"), encode_policy(p))?
+}

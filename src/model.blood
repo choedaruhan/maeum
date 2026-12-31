@@ -1,0 +1,97 @@
+namespace soom.model
+
+@derive(std.Eq, std.Copy, std.Show)
+pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
+
+@derive(std.Eq, std.Copy, std.Show)
+pub enum EntryStatus { Open, Answered, Dropped }
+
+@derive(std.Eq, std.Copy, std.Show)
+pub enum CycleKind { Breathe, Sleep }
+
+@derive(std.Eq, std.Copy, std.Show)
+pub enum CandidateKind { Rule, Skill }
+
+@derive(std.Eq, std.Show)
+pub struct JournalEntry {
+    pub id: str,
+    pub cycle: u64,
+    pub kind: EntryKind,
+    pub text: str,
+    pub evidence: Vec<str>,
+    pub ask_human: bool,
+    pub status: EntryStatus,
+    pub created_at: u64,
+    pub resolved_cycle: Option<u64>,
+    pub answer: Option<str>,
+    pub drop_reason: Option<str>,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Candidate {
+    pub id: str,
+    pub kind: CandidateKind,
+    pub title: str,
+    pub rationale: str,
+    pub evidence: Vec<str>,
+    pub target: str,
+    pub content: str,
+}
+
+pub fn entry_kind_str(k: EntryKind) -> str {
+    match k {
+        .Question => "question",
+        .Worry => "worry",
+        .Hypothesis => "hypothesis",
+        .Lesson => "lesson",
+    }
+}
+
+pub fn parse_entry_kind(s: str) -> Option<EntryKind> {
+    if s == "question" { .Some(.Question) }
+    else if s == "worry" { .Some(.Worry) }
+    else if s == "hypothesis" { .Some(.Hypothesis) }
+    else if s == "lesson" { .Some(.Lesson) }
+    else { .None }
+}
+
+pub fn entry_status_str(s: EntryStatus) -> str {
+    match s {
+        .Open => "open",
+        .Answered => "answered",
+        .Dropped => "dropped",
+    }
+}
+
+pub fn parse_entry_status(s: str) -> Option<EntryStatus> {
+    if s == "open" { .Some(.Open) }
+    else if s == "answered" { .Some(.Answered) }
+    else if s == "dropped" { .Some(.Dropped) }
+    else { .None }
+}
+
+pub fn cycle_kind_str(k: CycleKind) -> str {
+    match k {
+        .Breathe => "breathe",
+        .Sleep => "sleep",
+    }
+}
+
+pub fn parse_cycle_kind(s: str) -> Option<CycleKind> {
+    if s == "breathe" { .Some(.Breathe) }
+    else if s == "sleep" { .Some(.Sleep) }
+    else { .None }
+}
+
+pub fn candidate_kind_str(k: CandidateKind) -> str {
+    match k {
+        .Rule => "rule",
+        .Skill => "skill",
+    }
+}
+
+pub fn parse_candidate_kind(s: str) -> Option<CandidateKind> {
+    if s == "rule" { .Some(.Rule) }
+    else if s == "skill" { .Some(.Skill) }
+    else { .None }
+}
