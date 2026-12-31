@@ -1,9 +1,9 @@
-namespace soom.cli
+namespace maum.cli
 
 priv fn set_env(home: str, state: str) needs { std.sys.Env.TestControl } {
     std.sys.Env.Test.clear_args()
     std.sys.Env.Test.set("HOME", home)
-    std.sys.Env.Test.set("SOOM_STATE", state)
+    std.sys.Env.Test.set("MAUM_STATE", state)
 }
 
 priv fn vec_of(xs: [str]) -> Vec<str> {
@@ -11,20 +11,20 @@ priv fn vec_of(xs: [str]) -> Vec<str> {
 }
 
 test "init creates state and status reports it" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "")
-        let rc = soom.cli.run(["soom", "init", "--harness", "/h"].to_vec())
+        let rc = maum.cli.run(["maum", "init", "--harness", "/h"].to_vec())
         assert rc == 0
         let o1 = std.sys.Stdio.Capture.stdout_text()?
-        assert o1.contains("/h/.soom")
-        let pv = std.sys.Fs.read_text("/h/.soom/policy.json")?
+        assert o1.contains("/h/.maum")
+        let pv = std.sys.Fs.read_text("/h/.maum/policy.json")?
         assert pv.contains("\"harness\":\"/h\"")
-        let ledger = std.sys.Fs.read_text("/h/.soom/versions/ledger.json")?
+        let ledger = std.sys.Fs.read_text("/h/.maum/versions/ledger.json")?
         assert ledger.contains("\"current\":0")
 
-        set_env("/home", "/h/.soom")
+        set_env("/home", "/h/.maum")
         std.sys.Stdio.Capture.clear_stdout()
-        let rc2 = soom.cli.run(["soom", "status"].to_vec())
+        let rc2 = maum.cli.run(["maum", "status"].to_vec())
         assert rc2 == 0
         let s = std.sys.Stdio.Capture.stdout_text()?
         assert s.contains("harness: /h")
@@ -34,138 +34,138 @@ test "init creates state and status reports it" {
         assert s.contains("quarantined: 0")
 
         std.sys.Stdio.Capture.clear_stdout()
-        let rc3 = soom.cli.run(["soom", "status", "--json"].to_vec())
+        let rc3 = maum.cli.run(["maum", "status", "--json"].to_vec())
         assert rc3 == 0
-        let j = soom.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
-        assert (soom.jsonutil.as_str(soom.jsonutil.field(j, "harness")) ?? "") == "/h"
-        assert (soom.jsonutil.as_u64(soom.jsonutil.field(j, "current_version")) ?? 9) == 0
-        assert (soom.jsonutil.as_u64(soom.jsonutil.field(j, "next_seq")) ?? 0) == 1
-        assert (soom.jsonutil.as_u64(soom.jsonutil.field(j, "open_questions")) ?? 9) == 0
-        assert (soom.jsonutil.as_u64(soom.jsonutil.field(j, "ask_human")) ?? 9) == 0
-        assert soom.jsonutil.field(j, "pending") is .Null
-        assert (soom.jsonutil.as_u64(soom.jsonutil.field(j, "quarantine")) ?? 9) == 0
+        let j = maum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maum.jsonutil.as_str(maum.jsonutil.field(j, "harness")) ?? "") == "/h"
+        assert (maum.jsonutil.as_u64(maum.jsonutil.field(j, "current_version")) ?? 9) == 0
+        assert (maum.jsonutil.as_u64(maum.jsonutil.field(j, "next_seq")) ?? 0) == 1
+        assert (maum.jsonutil.as_u64(maum.jsonutil.field(j, "open_questions")) ?? 9) == 0
+        assert (maum.jsonutil.as_u64(maum.jsonutil.field(j, "ask_human")) ?? 9) == 0
+        assert maum.jsonutil.field(j, "pending") is .Null
+        assert (maum.jsonutil.as_u64(maum.jsonutil.field(j, "quarantine")) ?? 9) == 0
     }
 }
 
-test "custom harness is reachable with --harness and no SOOM_STATE" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+test "custom harness is reachable with --harness and no MAUM_STATE" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "")
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
-        assert soom.cli.run(["soom", "status", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "status", "--harness", "/h"].to_vec()) == 0
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "breathe", "--harness", "/h"].to_vec()) == 0
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("/h/.soom/inbox/response-1.json")
+        assert maum.cli.run(["maum", "breathe", "--harness", "/h"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("/h/.maum/inbox/response-1.json")
     }
 }
 
-test "SOOM_STATE overrides state location" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+test "MAUM_STATE overrides state location" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
-        let rc = soom.cli.run(["soom", "init", "--harness", "/h"].to_vec())
+        let rc = maum.cli.run(["maum", "init", "--harness", "/h"].to_vec())
         assert rc == 0
         let pv = std.sys.Fs.read_text("/st/policy.json")?
         assert pv.contains("\"harness\":\"/h\"")
-        assert !(std.sys.Fs.exists("/h/.soom/policy.json") catch { _ => false })
+        assert !(std.sys.Fs.exists("/h/.maum/policy.json") catch { _ => false })
     }
 }
 
 test "status before init fails" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/empty")
-        assert soom.cli.run(["soom", "status"].to_vec()) == 1
+        assert maum.cli.run(["maum", "status"].to_vec()) == 1
     }
 }
 
 test "breathe prints the response path when pending" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "breathe"].to_vec()) == 0
+        assert maum.cli.run(["maum", "breathe"].to_vec()) == 0
         let s = std.sys.Stdio.Capture.stdout_text()?
         assert s.contains("/st/inbox/response-1.json")
         let rec = std.sys.Fs.read_text("/st/cycles/1.json")?
         assert rec.contains("\"status\":\"pending_response\"")
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "status"].to_vec()) == 0
+        assert maum.cli.run(["maum", "status"].to_vec()) == 0
         let st = std.sys.Stdio.Capture.stdout_text()?
         assert st.contains("pending cycle: #1 breathe")
         // sleep prints its response path too
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "sleep"].to_vec()) == 0
+        assert maum.cli.run(["maum", "sleep"].to_vec()) == 0
         let s2 = std.sys.Stdio.Capture.stdout_text()?
         assert s2.contains("response-2.json")
     }
 }
 
 test "journal lists entries and answers them" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "journal"].to_vec()) == 0
+        assert maum.cli.run(["maum", "journal"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()? == ""
-        let _ = soom.journal.open("/st", 1, .Question, "need help", [], false, 0)?
-        let _ = soom.journal.open("/st", 1, .Worry, "human please", [], true, 0)?
+        let _ = maum.journal.open("/st", 1, .Question, "need help", [], false, 0)?
+        let _ = maum.journal.open("/st", 1, .Worry, "human please", [], true, 0)?
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "journal"].to_vec()) == 0
+        assert maum.cli.run(["maum", "journal"].to_vec()) == 0
         let listed = std.sys.Stdio.Capture.stdout_text()?
         assert listed.contains("[q_1_1]")
         assert listed.contains("need help")
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "journal", "--ask-human"].to_vec()) == 0
+        assert maum.cli.run(["maum", "journal", "--ask-human"].to_vec()) == 0
         let ask = std.sys.Stdio.Capture.stdout_text()?
         assert ask.contains("[q_1_2]")
         assert !ask.contains("[q_1_1]")
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "journal", "--json"].to_vec()) == 0
-        let arr = soom.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert maum.cli.run(["maum", "journal", "--json"].to_vec()) == 0
+        let arr = maum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
         assert arr is .List { .. }
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "journal", "answer", "q_1_1", "my answer"].to_vec()) == 0
+        assert maum.cli.run(["maum", "journal", "answer", "q_1_1", "my answer"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("answered q_1_1")
-        let js = soom.journal.list("/st")?
+        let js = maum.journal.list("/st")?
         assert js[0].status == .Answered
         assert js[0].answer == .Some("my answer")
-        assert soom.cli.run(["soom", "journal", "answer", "q_9_9", "x"].to_vec()) == 1
+        assert maum.cli.run(["maum", "journal", "answer", "q_9_9", "x"].to_vec()) == 1
     }
 }
 
 test "revert and harness flag checks" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
-        let p = soom.policy.load_policy("/st") ?? soom.policy.default_policy("/h")
-        let cand = soom.model.Candidate { id: "c_1_1".clone(), kind: .Rule, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "AGENTS.md#soom".clone(), content: "R".clone() }
-        assert soom.versions.apply_one("/st", "/h", p, cand, 0) == .Some(1)
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
+        let p = maum.policy.load_policy("/st") ?? maum.policy.default_policy("/h")
+        let cand = maum.model.Candidate { id: "c_1_1".clone(), kind: .Rule, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "AGENTS.md#maum".clone(), content: "R".clone() }
+        assert maum.versions.apply_one("/st", "/h", p, cand, 0) == .Some(1)
         assert std.sys.Fs.exists("/h/AGENTS.md")?
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "revert", "--to", "0"].to_vec()) == 0
+        assert maum.cli.run(["maum", "revert", "--to", "0"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("reverted to 0")
         assert !(std.sys.Fs.exists("/h/AGENTS.md") catch { _ => false })
         std.sys.Stdio.Capture.clear_stdout()
-        assert soom.cli.run(["soom", "revert"].to_vec()) == 0
+        assert maum.cli.run(["maum", "revert"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("nothing to revert")
-        assert soom.cli.run(["soom", "revert", "--to", "1"].to_vec()) == 0
-        assert soom.cli.run(["soom", "revert", "--to", "99"].to_vec()) == 1
-        assert soom.cli.run(["soom", "status", "--harness", "/h"].to_vec()) == 0
-        assert soom.cli.run(["soom", "status", "--harness", "/other"].to_vec()) == 2
+        assert maum.cli.run(["maum", "revert", "--to", "1"].to_vec()) == 0
+        assert maum.cli.run(["maum", "revert", "--to", "99"].to_vec()) == 1
+        assert maum.cli.run(["maum", "status", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "status", "--harness", "/other"].to_vec()) == 2
     }
 }
 
 test "usage errors exit 2" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
-        assert soom.cli.run(["soom", "bogus"].to_vec()) == 2
-        assert soom.cli.run(["soom", "journal", "answer"].to_vec()) == 2
-        assert soom.cli.run(["soom", "revert", "--to", "abc"].to_vec()) == 2
-        assert soom.cli.run(["soom", "breathe", "--nope"].to_vec()) == 2
-        assert soom.cli.run(["soom"].to_vec()) == 2
-        assert soom.cli.run(["soom", "init", "--harness"].to_vec()) == 2
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "bogus"].to_vec()) == 2
+        assert maum.cli.run(["maum", "journal", "answer"].to_vec()) == 2
+        assert maum.cli.run(["maum", "revert", "--to", "abc"].to_vec()) == 2
+        assert maum.cli.run(["maum", "breathe", "--nope"].to_vec()) == 2
+        assert maum.cli.run(["maum"].to_vec()) == 2
+        assert maum.cli.run(["maum", "init", "--harness"].to_vec()) == 2
         // init with existing state keeps working (idempotent)
-        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
+        assert maum.cli.run(["maum", "init", "--harness", "/h"].to_vec()) == 0
         // init requires an absolute harness path
-        assert soom.cli.run(["soom", "init", "--harness", "rel/h"].to_vec()) == 2
+        assert maum.cli.run(["maum", "init", "--harness", "rel/h"].to_vec()) == 2
     }
 }

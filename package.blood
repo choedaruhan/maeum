@@ -1,5 +1,5 @@
 Package {
-    name: "soom"
-    entry: "soom.main"
+    name: "maum"
+    entry: "maum.main"
     version: "0.0.1"
 }

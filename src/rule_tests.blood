@@ -1,53 +1,53 @@
-namespace soom.rule
+namespace maum.rule
 
 test "block state classification" {
-    assert soom.rule.block_state("human\n") == .Absent
-    assert soom.rule.block_state("a\n<!-- soom:begin -->\nB\n<!-- soom:end -->\nc\n") == .Present { body: "B" }
-    assert soom.rule.block_state("<!-- soom:begin -->\nB\n<!-- soom:end -->\n") == .Present { body: "B" }
-    assert soom.rule.block_state("<!-- soom:begin -->\nB\n") == .Malformed
-    assert soom.rule.block_state("B\n<!-- soom:end -->\n") == .Malformed
-    assert soom.rule.block_state("<!-- soom:end -->\n<!-- soom:begin -->\n") == .Malformed
-    let two = "<!-- soom:begin -->\nA\n<!-- soom:end -->\nmid\n<!-- soom:begin -->\nB\n<!-- soom:end -->\n"
-    assert soom.rule.block_state(two) == .Malformed
+    assert maum.rule.block_state("human\n") == .Absent
+    assert maum.rule.block_state("a\n<!-- maum:begin -->\nB\n<!-- maum:end -->\nc\n") == .Present { body: "B" }
+    assert maum.rule.block_state("<!-- maum:begin -->\nB\n<!-- maum:end -->\n") == .Present { body: "B" }
+    assert maum.rule.block_state("<!-- maum:begin -->\nB\n") == .Malformed
+    assert maum.rule.block_state("B\n<!-- maum:end -->\n") == .Malformed
+    assert maum.rule.block_state("<!-- maum:end -->\n<!-- maum:begin -->\n") == .Malformed
+    let two = "<!-- maum:begin -->\nA\n<!-- maum:end -->\nmid\n<!-- maum:begin -->\nB\n<!-- maum:end -->\n"
+    assert maum.rule.block_state(two) == .Malformed
 }
 
 test "replace block formatting" {
-    assert soom.rule.replace_block("", "r") == .Some("<!-- soom:begin -->\nr\n<!-- soom:end -->\n")
-    assert soom.rule.replace_block("hello", "r") == .Some("hello\n\n<!-- soom:begin -->\nr\n<!-- soom:end -->\n")
-    assert soom.rule.replace_block("hello\n", "r") == .Some("hello\n\n<!-- soom:begin -->\nr\n<!-- soom:end -->\n")
-    assert soom.rule.replace_block("", "a\nb") == .Some("<!-- soom:begin -->\na\nb\n<!-- soom:end -->\n")
-    let with_human = "before\n<!-- soom:begin -->\nOLD\n<!-- soom:end -->\nafter\n"
-    assert soom.rule.replace_block(with_human, "NEW") == .Some("before\n<!-- soom:begin -->\nNEW\n<!-- soom:end -->\nafter\n")
-    let mal = "<!-- soom:begin -->\nOLD\n"
-    assert soom.rule.replace_block(mal, "NEW").is_none()
+    assert maum.rule.replace_block("", "r") == .Some("<!-- maum:begin -->\nr\n<!-- maum:end -->\n")
+    assert maum.rule.replace_block("hello", "r") == .Some("hello\n\n<!-- maum:begin -->\nr\n<!-- maum:end -->\n")
+    assert maum.rule.replace_block("hello\n", "r") == .Some("hello\n\n<!-- maum:begin -->\nr\n<!-- maum:end -->\n")
+    assert maum.rule.replace_block("", "a\nb") == .Some("<!-- maum:begin -->\na\nb\n<!-- maum:end -->\n")
+    let with_human = "before\n<!-- maum:begin -->\nOLD\n<!-- maum:end -->\nafter\n"
+    assert maum.rule.replace_block(with_human, "NEW") == .Some("before\n<!-- maum:begin -->\nNEW\n<!-- maum:end -->\nafter\n")
+    let mal = "<!-- maum:begin -->\nOLD\n"
+    assert maum.rule.replace_block(mal, "NEW").is_none()
 }
 
 test "strip block" {
-    let with_human = "x\n<!-- soom:begin -->\nB\n<!-- soom:end -->\ny\n"
-    assert soom.rule.strip_block(with_human) == .Some("x\ny\n")
-    assert soom.rule.strip_block("x\n") == .Some("x\n")
-    assert soom.rule.strip_block("<!-- soom:begin -->\nB\n<!-- soom:end -->\n") == .Some("")
-    assert soom.rule.strip_block("x\n<!-- soom:begin -->\nB\n<!-- soom:end -->\ny\n\n") == .Some("x\ny\n\n")
-    assert soom.rule.strip_block("<!-- soom:end -->\n").is_none()
+    let with_human = "x\n<!-- maum:begin -->\nB\n<!-- maum:end -->\ny\n"
+    assert maum.rule.strip_block(with_human) == .Some("x\ny\n")
+    assert maum.rule.strip_block("x\n") == .Some("x\n")
+    assert maum.rule.strip_block("<!-- maum:begin -->\nB\n<!-- maum:end -->\n") == .Some("")
+    assert maum.rule.strip_block("x\n<!-- maum:begin -->\nB\n<!-- maum:end -->\ny\n\n") == .Some("x\ny\n\n")
+    assert maum.rule.strip_block("<!-- maum:end -->\n").is_none()
 }
 
 test "write and remove on memfs" {
     provide { std.sys.MemFs } {
-        assert soom.rule.write_block("/h", "AGENTS.md", "NEW")?
+        assert maum.rule.write_block("/h", "AGENTS.md", "NEW")?
         let cur = std.sys.Fs.read_text("/h/AGENTS.md")?
-        assert cur == "<!-- soom:begin -->\nNEW\n<!-- soom:end -->\n"
-        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("human\n\n<!-- soom:begin -->\nOLD\n<!-- soom:end -->\n"))?
-        assert soom.rule.write_block("/h", "AGENTS.md", "NEW2")?
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- soom:begin -->\nNEW2\n<!-- soom:end -->\n"
+        assert cur == "<!-- maum:begin -->\nNEW\n<!-- maum:end -->\n"
+        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("human\n\n<!-- maum:begin -->\nOLD\n<!-- maum:end -->\n"))?
+        assert maum.rule.write_block("/h", "AGENTS.md", "NEW2")?
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maum:begin -->\nNEW2\n<!-- maum:end -->\n"
         // malformed: refuse and leave file untouched
-        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("<!-- soom:begin -->\nonly\n"))?
-        assert !soom.rule.write_block("/h", "AGENTS.md", "NEW3")?
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "<!-- soom:begin -->\nonly\n"
+        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("<!-- maum:begin -->\nonly\n"))?
+        assert !maum.rule.write_block("/h", "AGENTS.md", "NEW3")?
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "<!-- maum:begin -->\nonly\n"
         // remove only the block
-        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("human\n\n<!-- soom:begin -->\nOLD\n<!-- soom:end -->\n"))?
-        assert soom.rule.remove_from_harness("/h", "AGENTS.md")?
+        std.sys.Fs.write_atomic("/h/AGENTS.md", std.bytes.of_str("human\n\n<!-- maum:begin -->\nOLD\n<!-- maum:end -->\n"))?
+        assert maum.rule.remove_from_harness("/h", "AGENTS.md")?
         assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n"
         // remove on missing file is a no-op success
-        assert soom.rule.remove_from_harness("/h", "MISSING.md")?
+        assert maum.rule.remove_from_harness("/h", "MISSING.md")?
     }
 }

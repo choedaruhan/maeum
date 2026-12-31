@@ -1,4 +1,4 @@
-namespace soom.journal
+namespace maum.journal
 
 @derive(std.Json)
 priv struct OpenLine {
@@ -46,34 +46,34 @@ priv fn append_text(state: str, text: str) needs { std.sys.Fs } fails { std.sys.
     std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
 }
 
-pub fn list(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn list(state: str) -> Vec<maum.model.JournalEntry> needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = entries_path(state)
     if !(std.sys.Fs.exists(path) catch { _ => false }) { return Vec.new() }
     let bytes = std.sys.Fs.read(path)?
     let text: str = std.bytes.to_str(bytes) ?? ""
-    let out: Vec<soom.model.JournalEntry> = Vec.new()
+    let out: Vec<maum.model.JournalEntry> = Vec.new()
     let idx: std.Map<str, u64> = std.Map.new()
     for line in text.lines() {
         let t = line.trim()
         if t.len() == 0 { continue }
-        let pv = soom.jsonutil.parse(t)
+        let pv = maum.jsonutil.parse(t)
         if pv is .None { continue }
         let v = pv ?? std.json.Value.Null
         if !std.json.Value.is_object(v) { continue }
-        let op = soom.jsonutil.as_str(soom.jsonutil.field(v, "op")) ?? ""
-        let id = soom.jsonutil.as_str(soom.jsonutil.field(v, "id")) ?? ""
+        let op = maum.jsonutil.as_str(maum.jsonutil.field(v, "op")) ?? ""
+        let id = maum.jsonutil.as_str(maum.jsonutil.field(v, "id")) ?? ""
         if id.len() == 0 { continue }
         if op == "open" {
-            let kind = soom.model.parse_entry_kind(soom.jsonutil.as_str(soom.jsonutil.field(v, "kind")) ?? "") ?? .Question
-            let e = soom.model.JournalEntry {
+            let kind = maum.model.parse_entry_kind(maum.jsonutil.as_str(maum.jsonutil.field(v, "kind")) ?? "") ?? .Question
+            let e = maum.model.JournalEntry {
                 id: id.clone(),
-                cycle: soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0,
+                cycle: maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle")) ?? 0,
                 kind,
-                text: soom.jsonutil.as_str(soom.jsonutil.field(v, "text")) ?? "",
-                evidence: soom.jsonutil.as_str_vec(soom.jsonutil.field(v, "evidence")) ?? Vec.new(),
-                ask_human: soom.jsonutil.as_bool(soom.jsonutil.field(v, "ask_human")) ?? false,
+                text: maum.jsonutil.as_str(maum.jsonutil.field(v, "text")) ?? "",
+                evidence: maum.jsonutil.as_str_vec(maum.jsonutil.field(v, "evidence")) ?? Vec.new(),
+                ask_human: maum.jsonutil.as_bool(maum.jsonutil.field(v, "ask_human")) ?? false,
                 status: .Open,
-                created_at: soom.jsonutil.as_u64(soom.jsonutil.field(v, "created_at")) ?? 0,
+                created_at: maum.jsonutil.as_u64(maum.jsonutil.field(v, "created_at")) ?? 0,
                 resolved_cycle: .None,
                 answer: .None,
                 drop_reason: .None,
@@ -85,8 +85,8 @@ pub fn list(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } fai
             if at is .Some(k) {
                 if out[k].status is .Open {
                     out[k].status = .Answered
-                    out[k].answer = .Some(soom.jsonutil.as_str(soom.jsonutil.field(v, "answer")) ?? "")
-                    out[k].resolved_cycle = .Some(soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0)
+                    out[k].answer = .Some(maum.jsonutil.as_str(maum.jsonutil.field(v, "answer")) ?? "")
+                    out[k].resolved_cycle = .Some(maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle")) ?? 0)
                 }
             }
         } else if op == "drop" {
@@ -94,8 +94,8 @@ pub fn list(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } fai
             if at is .Some(k) {
                 if out[k].status is .Open {
                     out[k].status = .Dropped
-                    out[k].drop_reason = .Some(soom.jsonutil.as_str(soom.jsonutil.field(v, "reason")) ?? "")
-                    out[k].resolved_cycle = .Some(soom.jsonutil.as_u64(soom.jsonutil.field(v, "cycle")) ?? 0)
+                    out[k].drop_reason = .Some(maum.jsonutil.as_str(maum.jsonutil.field(v, "reason")) ?? "")
+                    out[k].resolved_cycle = .Some(maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle")) ?? 0)
                 }
             }
         }
@@ -103,7 +103,7 @@ pub fn list(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } fai
     out
 }
 
-pub fn open(state: str, cycle: u64, kind: soom.model.EntryKind, text: str, evidence: [str], ask_human: bool, now_ns: u64) -> soom.model.JournalEntry needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn open(state: str, cycle: u64, kind: maum.model.EntryKind, text: str, evidence: [str], ask_human: bool, now_ns: u64) -> maum.model.JournalEntry needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = list(state)?
     let n: u64 = 0
     for e in all {
@@ -115,14 +115,14 @@ pub fn open(state: str, cycle: u64, kind: soom.model.EntryKind, text: str, evide
         op: "open",
         id: id.clone(),
         cycle,
-        kind: soom.model.entry_kind_str(kind),
+        kind: maum.model.entry_kind_str(kind),
         text: text.clone(),
         evidence: ev.clone(),
         ask_human,
         created_at: now_ns,
     }
     append_text(state, std.json.encode<OpenLine>(line))?
-    soom.model.JournalEntry {
+    maum.model.JournalEntry {
         id,
         cycle,
         kind,

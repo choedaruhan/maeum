@@ -4,9 +4,9 @@ Toolchain: `blood 0.0.29 (#c8e66b85)` on macOS arm64. `blood --version`, install
 
 ## Package layout (verified)
 
-- Root `package.blood`: `Package { name: "soom", entry: "soom.main", version: "0.0.1" }`.
+- Root `package.blood`: `Package { name: "maum", entry: "maum.main", version: "0.0.1" }`.
 - Sources live under `src/` (`src/main.blood`, `src/<module>.blood`, sibling tests `src/<module>_tests.blood`). `blood check`, `blood test`, `blood run` work with this layout.
-- A `.blood` file starts with `namespace soom.<module>` (or `namespace soom`). No imports: write `soom.other.fn(...)`.
+- A `.blood` file starts with `namespace maum.<module>` (or `namespace maum`). No imports: write `maum.other.fn(...)`.
 - Tests: `test "name" { ... }` in a `*_tests.blood` file in the same namespace; `assert expr`. Seeded test: `test "name" (seed: u64, mut t: std.Tape)` with `t.pick(n)`.
 - `blood test path/to/x_tests.blood` runs one test file (also `blood test` runs the whole package). Tests get host services by default, and `provide { ... } { ... }` wires layers.
 
@@ -21,7 +21,7 @@ Toolchain: `blood 0.0.29 (#c8e66b85)` on macOS arm64. `blood --version`, install
 
 ### hash
 - `std.hash.xxh64(data: [u8], seed: u64) -> u64`; `std.hash.blake3(bytes: [u8]) -> [u8; 32]`.
-- `soom.hash.short_hash` = 16 lowercase hex chars of `std.hash.xxh64(std.bytes.of_str(text), 0)` (format nibbles with `std.enc.hex_digit_lower`).
+- `maum.hash.short_hash` = 16 lowercase hex chars of `std.hash.xxh64(std.bytes.of_str(text), 0)` (format nibbles with `std.enc.hex_digit_lower`).
 
 ### json (`std.json`)
 - Typed: `@derive(std.Json)` on a struct/enum, `std.json.encode<T>(T)->str`, `std.json.decode<T>(str)->T fails { std.json.Bad }`.
@@ -52,7 +52,7 @@ Toolchain: `blood 0.0.29 (#c8e66b85)` on macOS arm64. `blood --version`, install
 
 ### service / layer
 - `pub service Thinker { fn think(...) -> Option<str>; }` (see std/sys.blood Clock service for shape).
-- Parameterized layer with state: `pub layer std.sys.Env.Fixed(move map: std.sys.EnvMap): std.sys.Env`; tests do `provide { std.sys.Env.Fixed(m) }`. So `pub layer Thinker.Fake(move response: Option<str>): Thinker` with `provide { soom.thinker.Thinker.Fake(.Some(text)) }` is the pattern for tests.
+- Parameterized layer with state: `pub layer std.sys.Env.Fixed(move map: std.sys.EnvMap): std.sys.Env`; tests do `provide { std.sys.Env.Fixed(m) }`. So `pub layer Thinker.Fake(move response: Option<str>): Thinker` with `provide { maum.thinker.Thinker.Fake(.Some(text)) }` is the pattern for tests.
 - Layer with needs: `layer S.Wrap: S needs { S }` (effects guide). `provide { S.Layer } { body }` wires it.
 
 ### cli derive

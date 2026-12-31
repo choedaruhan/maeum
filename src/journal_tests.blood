@@ -1,19 +1,19 @@
-namespace soom.journal
+namespace maum.journal
 
 test "open assigns sequential ids per cycle" {
     provide { std.sys.MemFs } {
-        assert soom.journal.list("/s")?.len() == 0
-        let e1 = soom.journal.open("/s", 3, .Question, "why?", [], false, 100)?
+        assert maum.journal.list("/s")?.len() == 0
+        let e1 = maum.journal.open("/s", 3, .Question, "why?", [], false, 100)?
         assert e1.id == "q_3_1"
         assert e1.status == .Open
         assert e1.cycle == 3
         assert e1.created_at == 100
         assert e1.kind == .Question
         assert !e1.ask_human
-        let e2 = soom.journal.open("/s", 3, .Worry, "ask?", [], true, 110)?
+        let e2 = maum.journal.open("/s", 3, .Worry, "ask?", [], true, 110)?
         assert e2.id == "q_3_2"
         assert e2.ask_human
-        let all = soom.journal.list("/s")?
+        let all = maum.journal.list("/s")?
         assert all.len() == 2
         assert all[1].id == "q_3_2"
         let raw = std.sys.Fs.read_text("/s/journal/entries.jsonl")?
@@ -24,14 +24,14 @@ test "open assigns sequential ids per cycle" {
 
 test "resolve and drop transition once" {
     provide { std.sys.MemFs } {
-        let _a = soom.journal.open("/s", 3, .Question, "why?", ["e_1"], false, 100)?
-        let _b = soom.journal.open("/s", 3, .Worry, "ask?", [], true, 110)?
-        assert soom.journal.resolve("/s", "q_3_1", "because", [], 4, 200)?
-        assert !soom.journal.resolve("/s", "q_3_1", "again", [], 4, 210)?
-        assert !soom.journal.resolve("/s", "q_9_9", "x", [], 4, 220)?
-        assert soom.journal.drop("/s", "q_3_2", "stale", 5, 300)?
-        assert !soom.journal.drop("/s", "q_3_2", "again", 5, 310)?
-        let all = soom.journal.list("/s")?
+        let _a = maum.journal.open("/s", 3, .Question, "why?", ["e_1"], false, 100)?
+        let _b = maum.journal.open("/s", 3, .Worry, "ask?", [], true, 110)?
+        assert maum.journal.resolve("/s", "q_3_1", "because", [], 4, 200)?
+        assert !maum.journal.resolve("/s", "q_3_1", "again", [], 4, 210)?
+        assert !maum.journal.resolve("/s", "q_9_9", "x", [], 4, 220)?
+        assert maum.journal.drop("/s", "q_3_2", "stale", 5, 300)?
+        assert !maum.journal.drop("/s", "q_3_2", "again", 5, 310)?
+        let all = maum.journal.list("/s")?
         assert all.len() == 2
         assert all[0].status == .Answered
         assert all[0].answer == .Some("because")
@@ -47,19 +47,19 @@ test "resolve and drop transition once" {
 
 test "prune stale open entries" {
     provide { std.sys.MemFs } {
-        let _a = soom.journal.open("/s", 1, .Question, "old", [], false, 100)?
-        let _b = soom.journal.open("/s", 1, .Question, "old2", [], false, 110)?
-        assert soom.journal.resolve("/s", "q_1_2", "done", [], 2, 120)?
-        let dropped = soom.journal.prune_stale("/s", 1000, 6, 5000)?
+        let _a = maum.journal.open("/s", 1, .Question, "old", [], false, 100)?
+        let _b = maum.journal.open("/s", 1, .Question, "old2", [], false, 110)?
+        assert maum.journal.resolve("/s", "q_1_2", "done", [], 2, 120)?
+        let dropped = maum.journal.prune_stale("/s", 1000, 6, 5000)?
         assert dropped == 1
-        let all = soom.journal.list("/s")?
+        let all = maum.journal.list("/s")?
         assert all[0].status == .Dropped
         assert all[0].drop_reason == .Some("stale")
         assert all[0].resolved_cycle == .Some(6)
         assert all[1].status == .Answered
         // fresh entry survives
-        let _c = soom.journal.open("/s", 6, .Question, "fresh", [], false, 4990)?
-        let dropped2 = soom.journal.prune_stale("/s", 1000, 7, 5000)?
+        let _c = maum.journal.open("/s", 6, .Question, "fresh", [], false, 4990)?
+        let dropped2 = maum.journal.prune_stale("/s", 1000, 7, 5000)?
         assert dropped2 == 0
     }
 }

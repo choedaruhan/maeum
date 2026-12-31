@@ -1,7 +1,7 @@
-namespace soom.candidates
+namespace maum.candidates
 
-priv fn mk(id: str, kind: soom.model.CandidateKind, target: str, content: str) -> soom.model.Candidate {
-    soom.model.Candidate {
+priv fn mk(id: str, kind: maum.model.CandidateKind, target: str, content: str) -> maum.model.Candidate {
+    maum.model.Candidate {
         id: id.clone(),
         kind,
         title: "t",
@@ -13,64 +13,64 @@ priv fn mk(id: str, kind: soom.model.CandidateKind, target: str, content: str) -
 }
 
 test "targets and ids" {
-    let p = soom.policy.default_policy("/h")
-    assert soom.candidates.rule_target(p) == "AGENTS.md#soom"
-    assert soom.candidates.skill_target(p, "x") == "skills/soom/x/SKILL.md"
-    assert soom.candidates.valid_id("c_1")
-    assert soom.candidates.valid_id("a-b_c9")
-    assert !soom.candidates.valid_id("")
-    assert !soom.candidates.valid_id("..")
-    assert !soom.candidates.valid_id("a/b")
-    assert !soom.candidates.valid_id("Bad")
-    assert !soom.candidates.valid_id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    let p = maum.policy.default_policy("/h")
+    assert maum.candidates.rule_target(p) == "AGENTS.md#maum"
+    assert maum.candidates.skill_target(p, "x") == "skills/maum/x/SKILL.md"
+    assert maum.candidates.valid_id("c_1")
+    assert maum.candidates.valid_id("a-b_c9")
+    assert !maum.candidates.valid_id("")
+    assert !maum.candidates.valid_id("..")
+    assert !maum.candidates.valid_id("a/b")
+    assert !maum.candidates.valid_id("Bad")
+    assert !maum.candidates.valid_id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 }
 
 test "validate rule candidates" {
-    let p = soom.policy.default_policy("/h")
-    let ok = mk("c_1_1", .Rule, "AGENTS.md#soom", "line1")
-    assert soom.candidates.validate(ok, p).is_none()
+    let p = maum.policy.default_policy("/h")
+    let ok = mk("c_1_1", .Rule, "AGENTS.md#maum", "line1")
+    assert maum.candidates.validate(ok, p).is_none()
     let bad_target = mk("c_1_1", .Rule, "AGENTS.md", "line1")
-    assert soom.candidates.validate(bad_target, p) == .Some("bad_target")
-    let bad_id = mk("..", .Rule, "AGENTS.md#soom", "line1")
-    assert soom.candidates.validate(bad_id, p) == .Some("bad_id")
-    let empty = mk("c_1_1", .Rule, "AGENTS.md#soom", "")
-    assert soom.candidates.validate(empty, p) == .Some("empty_content")
-    let p2 = soom.policy.default_policy("/h")
+    assert maum.candidates.validate(bad_target, p) == .Some("bad_target")
+    let bad_id = mk("..", .Rule, "AGENTS.md#maum", "line1")
+    assert maum.candidates.validate(bad_id, p) == .Some("bad_id")
+    let empty = mk("c_1_1", .Rule, "AGENTS.md#maum", "")
+    assert maum.candidates.validate(empty, p) == .Some("empty_content")
+    let p2 = maum.policy.default_policy("/h")
     p2.budgets.max_rule_lines = 2
-    let long = mk("c_1_1", .Rule, "AGENTS.md#soom", "a\nb\nc")
-    assert soom.candidates.validate(long, p2) == .Some("rule_too_long")
-    let fits = mk("c_1_1", .Rule, "AGENTS.md#soom", "a\nb")
-    assert soom.candidates.validate(fits, p2).is_none()
+    let long = mk("c_1_1", .Rule, "AGENTS.md#maum", "a\nb\nc")
+    assert maum.candidates.validate(long, p2) == .Some("rule_too_long")
+    let fits = mk("c_1_1", .Rule, "AGENTS.md#maum", "a\nb")
+    assert maum.candidates.validate(fits, p2).is_none()
 }
 
 test "validate skill candidates" {
-    let p = soom.policy.default_policy("/h")
-    let ok = mk("x", .Skill, "skills/soom/x/SKILL.md", "body")
-    assert soom.candidates.validate(ok, p).is_none()
-    let mismatch = mk("x", .Skill, "skills/soom/other/SKILL.md", "body")
-    assert soom.candidates.validate(mismatch, p) == .Some("bad_target")
-    let escape = mk("x", .Skill, "skills/soom/x/../y/SKILL.md", "body")
-    assert soom.candidates.validate(escape, p).is_some()
-    let empty = mk("x", .Skill, "skills/soom/x/SKILL.md", "")
-    assert soom.candidates.validate(empty, p) == .Some("empty_content")
-    let bad_id = mk("a/b", .Skill, "skills/soom/a/b/SKILL.md", "body")
-    assert soom.candidates.validate(bad_id, p) == .Some("bad_id")
+    let p = maum.policy.default_policy("/h")
+    let ok = mk("x", .Skill, "skills/maum/x/SKILL.md", "body")
+    assert maum.candidates.validate(ok, p).is_none()
+    let mismatch = mk("x", .Skill, "skills/maum/other/SKILL.md", "body")
+    assert maum.candidates.validate(mismatch, p) == .Some("bad_target")
+    let escape = mk("x", .Skill, "skills/maum/x/../y/SKILL.md", "body")
+    assert maum.candidates.validate(escape, p).is_some()
+    let empty = mk("x", .Skill, "skills/maum/x/SKILL.md", "")
+    assert maum.candidates.validate(empty, p) == .Some("empty_content")
+    let bad_id = mk("a/b", .Skill, "skills/maum/a/b/SKILL.md", "body")
+    assert maum.candidates.validate(bad_id, p) == .Some("bad_id")
 }
 
 test "check target path on memfs" {
     provide { std.sys.MemFs } {
-        assert soom.candidates.check_target_path("/h", "skills/soom/x/SKILL.md") is .None
-        std.sys.Fs.make_dir_all("/h/skills/soom")?
-        assert soom.candidates.check_target_path("/h", "skills/soom/x/SKILL.md") is .None
-        assert soom.candidates.check_target_path("/h", "../x") == .Some("unsafe_path")
-        assert soom.candidates.check_target_path("/h", "/x") == .Some("unsafe_path")
-        assert soom.candidates.check_target_path("/h", "a//b") == .Some("unsafe_path")
+        assert maum.candidates.check_target_path("/h", "skills/maum/x/SKILL.md") is .None
+        std.sys.Fs.make_dir_all("/h/skills/maum")?
+        assert maum.candidates.check_target_path("/h", "skills/maum/x/SKILL.md") is .None
+        assert maum.candidates.check_target_path("/h", "../x") == .Some("unsafe_path")
+        assert maum.candidates.check_target_path("/h", "/x") == .Some("unsafe_path")
+        assert maum.candidates.check_target_path("/h", "a//b") == .Some("unsafe_path")
     }
 }
 
 test "symlink component is rejected" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-    let t = std.r#test.TempDir.with_prefix("soom-cand")?
+    let t = std.r#test.TempDir.with_prefix("maum-cand")?
     defer std.r#test.TempDir.close_quiet(move t)
     let root = std.r#test.TempDir.path(t).clone()
     let skills = std.path.join(root, "skills")
@@ -82,24 +82,24 @@ test "symlink component is rejected" {
     std.sys.arg(mut cmd, skills)
     let out = std.sys.Process.run_status(cmd)?
     assert out.status == .Code { code: 0 }
-    assert soom.candidates.check_target_path(root, "skills/soom/x/SKILL.md") == .Some("symlink")
+    assert maum.candidates.check_target_path(root, "skills/maum/x/SKILL.md") == .Some("symlink")
     }
 }
 
 test "quarantine writes manifest and files" {
     provide { std.sys.MemFs } {
-        let p = soom.policy.default_policy("/h")
-        let rc = mk("c_7_1", .Rule, "AGENTS.md#soom", "NEW BODY")
-        soom.candidates.quarantine("/s", 7, rc, p)?
+        let p = maum.policy.default_policy("/h")
+        let rc = mk("c_7_1", .Rule, "AGENTS.md#maum", "NEW BODY")
+        maum.candidates.quarantine("/s", 7, rc, p)?
         let m = std.sys.Fs.read_text("/s/quarantine/c_7_1/manifest.json")?
         assert m.contains("\"id\":\"c_7_1\"")
         assert m.contains("\"cycle\":7")
         assert m.contains("\"kind\":\"rule\"")
         assert m.contains("\"bytes\":8")
         assert std.sys.Fs.read_text("/s/quarantine/c_7_1/files/AGENTS.md")? == "NEW BODY"
-        let sc = mk("x", .Skill, "skills/soom/x/SKILL.md", "BODY")
-        soom.candidates.quarantine("/s", 7, sc, p)?
-        assert std.sys.Fs.read_text("/s/quarantine/x/files/skills/soom/x/SKILL.md")? == "BODY"
+        let sc = mk("x", .Skill, "skills/maum/x/SKILL.md", "BODY")
+        maum.candidates.quarantine("/s", 7, sc, p)?
+        assert std.sys.Fs.read_text("/s/quarantine/x/files/skills/maum/x/SKILL.md")? == "BODY"
         let m2 = std.sys.Fs.read_text("/s/quarantine/x/manifest.json")?
         assert m2.contains("\"kind\":\"skill\"")
     }
@@ -107,12 +107,12 @@ test "quarantine writes manifest and files" {
 
 test "quarantine never writes outside its directory" {
     provide { std.sys.MemFs } {
-        let p = soom.policy.default_policy("/h")
+        let p = maum.policy.default_policy("/h")
         let abs = mk("c_7_1", .Skill, "/evil.txt", "OWNED")
-        soom.candidates.quarantine("/s", 7, abs, p)?
+        maum.candidates.quarantine("/s", 7, abs, p)?
         assert !(std.sys.Fs.exists("/evil.txt") catch { _ => false })
         let escape = mk("c_7_2", .Skill, "../../evil.txt", "OWNED")
-        soom.candidates.quarantine("/s", 7, escape, p)?
+        maum.candidates.quarantine("/s", 7, escape, p)?
         assert !(std.sys.Fs.exists("/s/evil.txt") catch { _ => false })
         assert !(std.sys.Fs.exists("/s/quarantine/evil.txt") catch { _ => false })
         assert !(std.sys.Fs.exists("/evil.txt") catch { _ => false })

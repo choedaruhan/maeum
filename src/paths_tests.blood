@@ -1,19 +1,19 @@
-namespace soom.paths
+namespace maum.paths
 
 test "safe relative paths" {
-    assert soom.paths.is_safe_rel("AGENTS.md")
-    assert soom.paths.is_safe_rel("skills/soom/x/SKILL.md")
+    assert maum.paths.is_safe_rel("AGENTS.md")
+    assert maum.paths.is_safe_rel("skills/maum/x/SKILL.md")
 }
 
 test "unsafe relative paths" {
-    assert !soom.paths.is_safe_rel("")
-    assert !soom.paths.is_safe_rel("/abs")
-    assert !soom.paths.is_safe_rel("a/../b")
-    assert !soom.paths.is_safe_rel("./a")
-    assert !soom.paths.is_safe_rel("a//b")
-    assert !soom.paths.is_safe_rel("a/")
-    assert !soom.paths.is_safe_rel("a/./b")
-    assert !soom.paths.is_safe_rel("a\\b")
+    assert !maum.paths.is_safe_rel("")
+    assert !maum.paths.is_safe_rel("/abs")
+    assert !maum.paths.is_safe_rel("a/../b")
+    assert !maum.paths.is_safe_rel("./a")
+    assert !maum.paths.is_safe_rel("a//b")
+    assert !maum.paths.is_safe_rel("a/")
+    assert !maum.paths.is_safe_rel("a/./b")
+    assert !maum.paths.is_safe_rel("a\\b")
 }
 
 test "safe rel property" (seed: u64, mut t: std.Tape) {
@@ -32,5 +32,5 @@ test "safe rel property" (seed: u64, mut t: std.Tape) {
             expected = false
         }
     }
-    assert soom.paths.is_safe_rel(rel) == expected
+    assert maum.paths.is_safe_rel(rel) == expected
 }

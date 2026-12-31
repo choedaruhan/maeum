@@ -1,4 +1,4 @@
-namespace soom.jsonutil
+namespace maum.jsonutil
 
 pub fn field(v: std.json.Value, key: str) -> std.json.Value {
     std.json.Value.get(v, key) catch { NotFound { .. } => std.json.Value.Null }

@@ -1,4 +1,4 @@
-namespace soom.thinker
+namespace maum.thinker
 
 /// The thinking boundary: the organism's body asks, something intelligent answers.
 pub service Thinker {

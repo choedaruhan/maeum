@@ -1,4 +1,4 @@
-namespace soom.cli
+namespace maum.cli
 
 @derive(std.Json)
 priv struct PendingJson {
@@ -25,12 +25,12 @@ priv fn err(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(s)
 }
 
-priv fn safe_entries(state: str) -> Vec<soom.model.JournalEntry> needs { std.sys.Fs } {
-    soom.journal.list(state) catch { _ => Vec.new() }
+priv fn safe_entries(state: str) -> Vec<maum.model.JournalEntry> needs { std.sys.Fs } {
+    maum.journal.list(state) catch { _ => Vec.new() }
 }
 
-priv fn dup_entry(e: soom.model.JournalEntry) -> soom.model.JournalEntry {
-    soom.model.JournalEntry {
+priv fn dup_entry(e: maum.model.JournalEntry) -> maum.model.JournalEntry {
+    maum.model.JournalEntry {
         id: e.id.clone(),
         cycle: e.cycle,
         kind: e.kind,
@@ -46,8 +46,8 @@ priv fn dup_entry(e: soom.model.JournalEntry) -> soom.model.JournalEntry {
 }
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
-    err("soom: ${msg}")
-    err("usage: soom <init|status|breathe|journal|revert|sleep> [options]")
+    err("maum: ${msg}")
+    err("usage: maum <init|status|breathe|journal|revert|sleep> [options]")
     2
 }
 
@@ -68,9 +68,9 @@ priv fn flag_value(args: Vec<str>, name: str) -> Option<str> {
 }
 
 priv fn current_state() -> str needs { std.sys.Env } {
-    match std.sys.Env.var_non_empty("SOOM_STATE") {
+    match std.sys.Env.var_non_empty("MAUM_STATE") {
         .Some(s) => s.clone(),
-        .None => std.path.join(default_harness(), ".soom"),
+        .None => std.path.join(default_harness(), ".maum"),
     }
 }
 
@@ -93,25 +93,25 @@ priv fn run_init(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
     if harness.len() == 0 || !harness.starts_with("/") {
         return usage("--harness must be an absolute path")
     }
-    let state = match std.sys.Env.var_non_empty("SOOM_STATE") {
+    let state = match std.sys.Env.var_non_empty("MAUM_STATE") {
         .Some(s) => s.clone(),
-        .None => std.path.join(harness, ".soom"),
+        .None => std.path.join(harness, ".maum"),
     }
     let dirs = [state.clone(), std.path.join(state, "journal"), std.path.join(state, "inbox"), std.path.join(state, "quarantine"), std.path.join(state, "versions"), std.path.join(state, "cycles"), std.path.join(state, "events/in"), std.path.join(state, "work")]
     for d in dirs {
         let r: Result<(), std.sys.IoError> = try std.sys.Fs.make_dir_all(d)
         if r is .Err(_) {
-            err("soom: cannot create ${d}")
+            err("maum: cannot create ${d}")
             return 1
         }
     }
-    let p = match soom.policy.load_policy(state) {
+    let p = match maum.policy.load_policy(state) {
         .Some(existing) => existing,
         .None => {
-            let fresh = soom.policy.default_policy(harness)
-            let w: Result<(), std.sys.IoError> = try soom.policy.write_policy(state, fresh)
+            let fresh = maum.policy.default_policy(harness)
+            let w: Result<(), std.sys.IoError> = try maum.policy.write_policy(state, fresh)
             if w is .Err(_) {
-                err("soom: cannot write policy.json")
+                err("maum: cannot write policy.json")
                 return 1
             }
             fresh
@@ -119,16 +119,16 @@ priv fn run_init(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
     }
     let ledger_path = std.path.join(state, "versions/ledger.json")
     if !(std.sys.Fs.exists(ledger_path) catch { _ => false }) {
-        if !soom.versions.init(state, p.harness, p, std.sys.Clock.now()) {
-            err("soom: cannot capture baseline snapshot")
+        if !maum.versions.init(state, p.harness, p, std.sys.Clock.now()) {
+            err("maum: cannot capture baseline snapshot")
             return 1
         }
     }
-    out("initialized soom\nstate: ${state}\nharness: ${p.harness}\n")
+    out("initialized maum\nstate: ${state}\nharness: ${p.harness}\n")
     0
 }
 
-priv fn run_status(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn run_status(args: Vec<str>, state: str, p: maum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let json = false
     let i: u64 = 2
     while i < args.len() {
@@ -144,7 +144,7 @@ priv fn run_status(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 need
             return usage("unknown argument: ${a}")
         }
     }
-    let ledger = soom.versions.read_ledger(state)
+    let ledger = maum.versions.read_ledger(state)
     let open_n: u64 = 0
     let ask_n: u64 = 0
     for e in safe_entries(state) {
@@ -154,10 +154,10 @@ priv fn run_status(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 need
         }
     }
     let pending: Option<PendingJson> = .None
-    let recs: Vec<soom.cycle.CycleRecord> = soom.cycle.load_records(state) catch { _ => Vec.new() }
+    let recs: Vec<maum.cycle.CycleRecord> = maum.cycle.load_records(state) catch { _ => Vec.new() }
     for r in recs {
         if r.status is .PendingResponse {
-            pending = .Some(PendingJson { seq: r.seq, kind: soom.model.cycle_kind_str(r.kind).clone() })
+            pending = .Some(PendingJson { seq: r.seq, kind: maum.model.cycle_kind_str(r.kind).clone() })
         }
     }
     let qcount: u64 = 0
@@ -190,7 +190,7 @@ priv fn run_status(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 need
     0
 }
 
-priv fn check_harness_only(args: Vec<str>, p: soom.policy.Policy, start: u64) -> u8 {
+priv fn check_harness_only(args: Vec<str>, p: maum.policy.Policy, start: u64) -> u8 {
     let i = start
     while i < args.len() {
         if args[i] == "--harness" {
@@ -204,7 +204,7 @@ priv fn check_harness_only(args: Vec<str>, p: soom.policy.Policy, start: u64) ->
     0
 }
 
-priv fn run_breathe(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, soom.thinker.Thinker } {
+priv fn run_breathe(args: Vec<str>, state: str, p: maum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, maum.thinker.Thinker } {
     let events: Option<str> = .None
     let i: u64 = 2
     while i < args.len() {
@@ -221,10 +221,10 @@ priv fn run_breathe(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
             return usage("unknown argument: ${a}")
         }
     }
-    let res: Result<soom.cycle.Outcome, std.sys.IoError> = try soom.cycle.breathe(state, p, events)
+    let res: Result<maum.cycle.Outcome, std.sys.IoError> = try maum.cycle.breathe(state, p, events)
     match res {
         .Err(e) => {
-            err("soom: ${std.text.show(e)}")
+            err("maum: ${std.text.show(e)}")
             1
         }
         .Ok(o) => match o {
@@ -238,20 +238,20 @@ priv fn run_breathe(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
                 0
             }
             .Failed { message } => {
-                err("soom: ${message}")
+                err("maum: ${message}")
                 1
             }
         },
     }
 }
 
-priv fn run_sleep(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, soom.thinker.Thinker } {
+priv fn run_sleep(args: Vec<str>, state: str, p: maum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, maum.thinker.Thinker } {
     let chk = check_harness_only(args, p, 2)
     if chk != 0 { return usage("bad arguments for sleep") }
-    let res: Result<soom.cycle.Outcome, std.sys.IoError> = try soom.cycle.sleep(state, p)
+    let res: Result<maum.cycle.Outcome, std.sys.IoError> = try maum.cycle.sleep(state, p)
     match res {
         .Err(e) => {
-            err("soom: ${std.text.show(e)}")
+            err("maum: ${std.text.show(e)}")
             1
         }
         .Ok(o) => match o {
@@ -267,22 +267,22 @@ priv fn run_sleep(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs
                 0
             }
             .Failed { message } => {
-                err("soom: ${message}")
+                err("maum: ${message}")
                 1
             }
         },
     }
 }
 
-priv fn print_entry(e: soom.model.JournalEntry) needs { std.sys.Stdio } {
-    out("[${e.id}] ${soom.model.entry_status_str(e.status)} ${soom.model.entry_kind_str(e.kind)} ${e.text}\n")
+priv fn print_entry(e: maum.model.JournalEntry) needs { std.sys.Stdio } {
+    out("[${e.id}] ${maum.model.entry_status_str(e.status)} ${maum.model.entry_kind_str(e.kind)} ${e.text}\n")
     match e.answer {
         .Some(a) => out("  answer: ${a}\n"),
         .None => {}
     }
 }
 
-priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+priv fn run_journal(args: Vec<str>, state: str, p: maum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     if args.len() >= 3 && args[2] == "answer" {
         if args.len() != 5 {
             return usage("journal answer <id> <text>")
@@ -290,18 +290,18 @@ priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
         let id = args[3].clone()
         let text = args[4].clone()
         let now = std.sys.Clock.now()
-        let r: Result<bool, std.sys.IoError> = try soom.journal.resolve(state, id, text, [], 0, now)
+        let r: Result<bool, std.sys.IoError> = try maum.journal.resolve(state, id, text, [], 0, now)
         match r {
             .Ok(true) => {
                 out("answered ${id}\n")
                 0
             }
             .Ok(false) => {
-                err("soom: no open question ${id}")
+                err("maum: no open question ${id}")
                 1
             }
             .Err(e) => {
-                err("soom: ${std.text.show(e)}")
+                err("maum: ${std.text.show(e)}")
                 1
             }
         }
@@ -325,8 +325,8 @@ priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
                 return usage("unknown argument: ${a}")
             }
         }
-        let entries: Vec<soom.model.JournalEntry> = safe_entries(state)
-        let shown: Vec<soom.model.JournalEntry> = Vec.new()
+        let entries: Vec<maum.model.JournalEntry> = safe_entries(state)
+        let shown: Vec<maum.model.JournalEntry> = Vec.new()
         if all {
             for e in entries { shown.push(dup_entry(e)) }
         } else if only_open || ask_human {
@@ -337,7 +337,7 @@ priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
             for e in entries {
                 if e.status is .Open { shown.push(dup_entry(e)) }
             }
-            let answered: Vec<soom.model.JournalEntry> = Vec.new()
+            let answered: Vec<maum.model.JournalEntry> = Vec.new()
             for e in safe_entries(state) {
                 if e.status is .Answered { answered.push(dup_entry(e)) }
             }
@@ -350,7 +350,7 @@ priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
             }
         }
         if json {
-            let text = std.json.encode<Vec<soom.model.JournalEntry>>(shown)
+            let text = std.json.encode<Vec<maum.model.JournalEntry>>(shown)
             text.push("\n")
             out(text)
         } else {
@@ -360,7 +360,7 @@ priv fn run_journal(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 nee
     }
 }
 
-priv fn run_revert(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+priv fn run_revert(args: Vec<str>, state: str, p: maum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let target: Option<u64> = .None
     let i: u64 = 2
     while i < args.len() {
@@ -382,47 +382,47 @@ priv fn run_revert(args: Vec<str>, state: str, p: soom.policy.Policy) -> u8 need
     let now = std.sys.Clock.now()
     match target {
         .Some(n) => {
-            if soom.versions.revert_to(state, p.harness, p, n, now) {
+            if maum.versions.revert_to(state, p.harness, p, n, now) {
                 out("reverted to ${n}\n")
                 0
             } else {
-                err("soom: cannot revert to ${n}")
+                err("maum: cannot revert to ${n}")
                 1
             }
         }
         .None => {
-            let cur = soom.versions.current(state)
+            let cur = maum.versions.current(state)
             if cur == 0 {
                 out("nothing to revert\n")
                 return 0
             }
             let back = cur - 1
-            if soom.versions.revert_to(state, p.harness, p, back, now) {
+            if maum.versions.revert_to(state, p.harness, p, back, now) {
                 out("reverted to ${back}\n")
                 0
             } else {
-                err("soom: cannot revert to ${back}")
+                err("maum: cannot revert to ${back}")
                 1
             }
         }
     }
 }
 
-pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, soom.thinker.Thinker } {
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, maum.thinker.Thinker } {
     if args.len() < 2 { return usage("missing command") }
     let cmd = args[1].clone()
     if cmd == "init" { return run_init(args) }
-    let state = match std.sys.Env.var_non_empty("SOOM_STATE") {
+    let state = match std.sys.Env.var_non_empty("MAUM_STATE") {
         .Some(s) => s.clone(),
         .None => match flag_value(args, "--harness") {
-            .Some(h) => std.path.join(h, ".soom"),
-            .None => std.path.join(default_harness(), ".soom"),
+            .Some(h) => std.path.join(h, ".maum"),
+            .None => std.path.join(default_harness(), ".maum"),
         },
     }
-    let p = match soom.policy.load_policy(state) {
+    let p = match maum.policy.load_policy(state) {
         .Some(v) => v,
         .None => {
-            err("soom: not initialized (run `soom init`)")
+            err("maum: not initialized (run `maum init`)")
             return 1
         }
     }

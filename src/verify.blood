@@ -1,4 +1,4 @@
-namespace soom.verify
+namespace maum.verify
 
 @derive(std.Eq, std.Show)
 pub struct CheckOutcome {
@@ -16,16 +16,16 @@ priv fn tail_200(s: str) -> str {
     s[start..s.len()].clone()
 }
 
-pub fn judge_check(check: soom.policy.CheckSpec, exit_code: Option<u64>, timed_out: bool, stdout: str, stderr: str) -> CheckOutcome {
+pub fn judge_check(check: maum.policy.CheckSpec, exit_code: Option<u64>, timed_out: bool, stdout: str, stderr: str) -> CheckOutcome {
     let ok = !timed_out && exit_code == .Some(0)
     let metric: Option<f64> = .None
     let final_ok = ok
     match check.metric_json {
         .Some(name) => {
-            let parsed = soom.jsonutil.parse(stdout.trim())
+            let parsed = maum.jsonutil.parse(stdout.trim())
             if parsed is .Some(v) {
                 if std.json.Value.is_object(v) {
-                    let m = soom.jsonutil.as_f64(soom.jsonutil.field(v, name))
+                    let m = maum.jsonutil.as_f64(maum.jsonutil.field(v, name))
                     if m is .Some(x) {
                         metric = .Some(x)
                     } else {
@@ -50,7 +50,7 @@ pub fn judge_check(check: soom.policy.CheckSpec, exit_code: Option<u64>, timed_o
     }
 }
 
-pub fn run_checks(p: soom.policy.Policy, harness_dir: str) -> Vec<CheckOutcome> needs { std.sys.Process, std.sys.Env } {
+pub fn run_checks(p: maum.policy.Policy, harness_dir: str) -> Vec<CheckOutcome> needs { std.sys.Process, std.sys.Env } {
     let out: Vec<CheckOutcome> = Vec.new()
     for check in p.checks {
         if check.cmd.len() == 0 {
@@ -74,10 +74,10 @@ pub fn run_checks(p: soom.policy.Policy, harness_dir: str) -> Vec<CheckOutcome> 
         std.sys.timeout(mut cmd, check.timeout_ms * 1_000_000)
         let envs: Vec<str> = Vec.new()
         for pair in std.sys.Env.vars() {
-            if pair.0 == "SOOM_HARNESS" { continue }
+            if pair.0 == "MAUM_HARNESS" { continue }
             envs.push("${pair.0}=${pair.1}")
         }
-        envs.push("SOOM_HARNESS=${harness_dir}")
+        envs.push("MAUM_HARNESS=${harness_dir}")
         cmd.env = .Some(envs)
         let res: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
         match res {
@@ -104,7 +104,7 @@ pub fn run_checks(p: soom.policy.Policy, harness_dir: str) -> Vec<CheckOutcome> 
     out
 }
 
-pub fn passes(base: Vec<CheckOutcome>, cand: Vec<CheckOutcome>, p: soom.policy.Policy) -> Option<str> {
+pub fn passes(base: Vec<CheckOutcome>, cand: Vec<CheckOutcome>, p: maum.policy.Policy) -> Option<str> {
     if p.checks.len() == 0 { return .Some("no_checks") }
     if base.len() != p.checks.len() || cand.len() != p.checks.len() { return .Some("baseline_invalid") }
     let i: u64 = 0
@@ -140,7 +140,7 @@ pub struct CandidateOutcome {
 
 pub struct Selection {
     pub outcomes: Vec<CandidateOutcome>,
-    pub accepted: Vec<soom.model.Candidate>,
+    pub accepted: Vec<maum.model.Candidate>,
 }
 
 priv fn rejected(id: str, reason: str) -> CandidateOutcome {
@@ -191,7 +191,7 @@ pub fn copy_dir_tree(src: str, dest: str) -> () needs { std.sys.Fs } fails { std
     }
 }
 
-pub fn make_working_copy(harness: str, p: soom.policy.Policy, dest: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn make_working_copy(harness: str, p: maum.policy.Policy, dest: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.exists(dest) catch { _ => false } {
         std.sys.Fs.remove_tree(dest)?
     }
@@ -206,9 +206,9 @@ pub fn make_working_copy(harness: str, p: soom.policy.Policy, dest: str) -> () n
     }
 }
 
-pub fn apply_candidate_to_dir(dir: str, p: soom.policy.Policy, c: soom.model.Candidate) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn apply_candidate_to_dir(dir: str, p: maum.policy.Policy, c: maum.model.Candidate) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     match c.kind {
-        .Rule => soom.rule.write_block(dir, p.rule_file, c.content)?,
+        .Rule => maum.rule.write_block(dir, p.rule_file, c.content)?,
         .Skill => {
             let path = std.path.join(dir, c.target)
             let parent = std.path.parent(path) catch { _ => "" }
@@ -219,11 +219,11 @@ pub fn apply_candidate_to_dir(dir: str, p: soom.policy.Policy, c: soom.model.Can
     }
 }
 
-priv fn current_unit_content(dir: str, p: soom.policy.Policy, c: soom.model.Candidate) -> str needs { std.sys.Fs } {
+priv fn current_unit_content(dir: str, p: maum.policy.Policy, c: maum.model.Candidate) -> str needs { std.sys.Fs } {
     if c.kind is .Rule {
         let path = std.path.join(dir, p.rule_file)
         let text: str = std.sys.Fs.read_text(path) catch { _ => "" }
-        match soom.rule.block_state(text) {
+        match maum.rule.block_state(text) {
             .Present { body } => return body.clone(),
             _ => return "".clone(),
         }
@@ -232,9 +232,9 @@ priv fn current_unit_content(dir: str, p: soom.policy.Policy, c: soom.model.Cand
     std.sys.Fs.read_text(path) catch { _ => "" }
 }
 
-pub fn select(state: str, p: soom.policy.Policy, cycle: u64, candidates: Vec<soom.model.Candidate>) -> Selection needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+pub fn select(state: str, p: maum.policy.Policy, cycle: u64, candidates: Vec<maum.model.Candidate>) -> Selection needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let outcomes: Vec<CandidateOutcome> = Vec.new()
-    let accepted: Vec<soom.model.Candidate> = Vec.new()
+    let accepted: Vec<maum.model.Candidate> = Vec.new()
     if p.checks.len() == 0 {
         for c in candidates {
             outcomes.push(rejected(c.id, "no_checks"))
@@ -276,13 +276,13 @@ pub fn select(state: str, p: soom.policy.Policy, cycle: u64, candidates: Vec<soo
             outcomes.push(rejected(c.id, "too_many_candidates"))
             continue
         }
-        let v = soom.candidates.validate(c, p)
+        let v = maum.candidates.validate(c, p)
         if v is .Some(r) {
             outcomes.push(rejected(c.id, r))
             continue
         }
         let rel = if c.kind is .Rule { p.rule_file.clone() } else { c.target.clone() }
-        let tp = soom.candidates.check_target_path(harness, rel)
+        let tp = maum.candidates.check_target_path(harness, rel)
         if tp is .Some(r) {
             outcomes.push(rejected(c.id, r))
             continue
@@ -325,7 +325,7 @@ pub fn select(state: str, p: soom.policy.Policy, cycle: u64, candidates: Vec<soo
             let _ = skills.insert(c.target.clone())
         }
         outcomes.push(CandidateOutcome { id: c.id.clone(), status: "applied".clone(), reason: "".clone() })
-        accepted.push(soom.model.Candidate {
+        accepted.push(maum.model.Candidate {
             id: c.id.clone(),
             kind: c.kind,
             title: c.title.clone(),

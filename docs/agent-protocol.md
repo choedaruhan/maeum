@@ -1,17 +1,17 @@
-# soom agent protocol
+# maum agent protocol
 
-`soom` is an organism-like harness upgrader. Its body (state, quarantine, checks, versions)
+`maum` is an organism-like harness upgrader. Its body (state, quarantine, checks, versions)
 lives in Blood; its thoughts come from an outside agent through the **AgentInbox** file protocol.
 
 ## One breath
 
-1. Run `soom breathe` (or `soom sleep` for consolidation).
-2. If there is no response yet, soom writes `inbox/brief-<n>.json`, saves the cycle as
+1. Run `maum breathe` (or `maum sleep` for consolidation).
+2. If there is no response yet, maum writes `inbox/brief-<n>.json`, saves the cycle as
    `pending_response`, prints `response needed: <state>/inbox/response-<n>.json` and exits 0.
 3. Read the brief. It carries the recent events, open questions, current managed block and
-   soom skills, recent versions, budgets, and the exact response path.
+   maum skills, recent versions, budgets, and the exact response path.
 4. Write `inbox/response-<n>.json` (schema below).
-5. Run `soom breathe` again. soom finishes the same cycle: it validates the response, applies
+5. Run `maum breathe` again. maum finishes the same cycle: it validates the response, applies
    journal ops, quarantines candidates, runs the checks, applies what passes, and records a
    version for each applied candidate.
 
@@ -36,7 +36,7 @@ half-applied to the harness.
       "title": "...",
       "rationale": "...",
       "evidence": ["e_..."],
-      "target": "AGENTS.md#soom",
+      "target": "AGENTS.md#maum",
       "content": "..."
     }
   ]
@@ -47,19 +47,19 @@ half-applied to the harness.
 - `journal` ops may be omitted (empty). `resolve`/`drop` must name an open journal id, or the
   whole response is rejected.
 - Candidates may be omitted. `kind: "rule"` targets the managed block in `AGENTS.md`
-  (`AGENTS.md#soom`); `content` is the **whole new block body**. `kind: "skill"` targets
-  `skills/soom/<id>/SKILL.md` where `<id>` equals the candidate `id`.
+  (`AGENTS.md#maum`); `content` is the **whole new block body**. `kind: "skill"` targets
+  `skills/maum/<id>/SKILL.md` where `<id>` equals the candidate `id`.
 - `mode: "sleep"` responses must have an empty `candidates` array.
 - Candidate ids must match `[a-z0-9][a-z0-9_-]{0,47}`.
 
 ## Policy and checks
 
-`<state>/policy.json` (written by `soom init`) controls what soom may touch:
+`<state>/policy.json` (written by `maum init`) controls what maum may touch:
 
 ```json
 {
   "harness": "/Users/you/.config/opencode",
-  "managed": { "rule": "AGENTS.md#soom", "skill_dir": "skills/soom" },
+  "managed": { "rule": "AGENTS.md#maum", "skill_dir": "skills/maum" },
   "budgets": { "max_candidates_per_cycle": 3, "max_changed_bytes_per_cycle": 8192, "max_rule_lines": 80 },
   "checks": [
     { "name": "byeol-eval", "cmd": ["byeol", "eval", "--set", "heldout-en"], "metric_json": "score", "must_not_regress": true, "timeout_ms": 120000 }
@@ -69,7 +69,7 @@ half-applied to the harness.
 }
 ```
 
-Each check runs with the working copy in `$SOOM_HARNESS` and as the working directory.
+Each check runs with the working copy in `$MAUM_HARNESS` and as the working directory.
 
 - No `metric_json`: the check passes when it exits 0.
 - With `metric_json`: it must exit 0 and print a JSON object on stdout whose `metric_json` key is
@@ -83,21 +83,21 @@ after a candidate passes and is snapshotted into `versions/<seq>/`.
 
 ## Journal and revert
 
-- `soom journal` shows open questions plus the last 10 answered ones.
+- `maum journal` shows open questions plus the last 10 answered ones.
   `--open`, `--all`, `--ask-human`, `--json` narrow the view.
-- `soom journal answer <id> <text>` answers a question (same as a `resolve` op).
-- `soom revert` restores the previous version of the managed units (block body + soom skills).
-  `soom revert --to <seq>` restores version `<seq>`; snapshots are kept, so you can jump forward
-  again. Text in `AGENTS.md` outside the `<!-- soom:begin -->` / `<!-- soom:end -->` block is
+- `maum journal answer <id> <text>` answers a question (same as a `resolve` op).
+- `maum revert` restores the previous version of the managed units (block body + maum skills).
+  `maum revert --to <seq>` restores version `<seq>`; snapshots are kept, so you can jump forward
+  again. Text in `AGENTS.md` outside the `<!-- maum:begin -->` / `<!-- maum:end -->` block is
   never touched.
 
 ## Cadence
 
-soom has no daemon. Run it from cron or a timer, for example:
+maum has no daemon. Run it from cron or a timer, for example:
 
 ```cron
-0 9 * * *  /path/to/soom breathe
-0 22 * * * /path/to/soom sleep
+0 9 * * *  /path/to/maum breathe
+0 22 * * * /path/to/maum sleep
 ```
 
 Both commands exit immediately when the response is missing; the next run picks the pending

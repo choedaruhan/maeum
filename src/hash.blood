@@ -1,4 +1,4 @@
-namespace soom.hash
+namespace maum.hash
 
 /// First 16 lowercase hex chars of xxh64 over the UTF-8 bytes of `text`.
 pub fn short_hash(text: str) -> str {

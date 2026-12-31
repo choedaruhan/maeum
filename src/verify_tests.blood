@@ -1,7 +1,7 @@
-namespace soom.verify
+namespace maum.verify
 
-priv fn spec(name: str, metric: Option<str>, mnr: bool, timeout_ms: u64) -> soom.policy.CheckSpec {
-    soom.policy.CheckSpec {
+priv fn spec(name: str, metric: Option<str>, mnr: bool, timeout_ms: u64) -> maum.policy.CheckSpec {
+    maum.policy.CheckSpec {
         name: name.clone(),
         cmd: ["x"].to_vec(),
         metric_json: metric.clone(),
@@ -10,8 +10,8 @@ priv fn spec(name: str, metric: Option<str>, mnr: bool, timeout_ms: u64) -> soom
     }
 }
 
-priv fn oc(name: str, ok: bool, metric: Option<f64>, timed: bool) -> soom.verify.CheckOutcome {
-    soom.verify.CheckOutcome {
+priv fn oc(name: str, ok: bool, metric: Option<f64>, timed: bool) -> maum.verify.CheckOutcome {
+    maum.verify.CheckOutcome {
         name: name.clone(),
         ok,
         metric,
@@ -23,69 +23,69 @@ priv fn oc(name: str, ok: bool, metric: Option<f64>, timed: bool) -> soom.verify
 
 test "judge_check exit and metric rules" {
     let plain = spec("c", .None, false, 1000)
-    let a = soom.verify.judge_check(plain, .Some(0), false, "", "")
+    let a = maum.verify.judge_check(plain, .Some(0), false, "", "")
     assert a.ok
     assert a.metric.is_none()
-    let b = soom.verify.judge_check(spec("c", .None, false, 1000), .Some(1), false, "", "")
+    let b = maum.verify.judge_check(spec("c", .None, false, 1000), .Some(1), false, "", "")
     assert !b.ok
     assert b.exit_code == .Some(1)
-    let c = soom.verify.judge_check(spec("c", .None, false, 1000), .Some(0), true, "", "")
+    let c = maum.verify.judge_check(spec("c", .None, false, 1000), .Some(0), true, "", "")
     assert !c.ok
     let m = spec("c", .Some("score"), false, 1000)
-    let d = soom.verify.judge_check(m, .Some(0), false, r#"{"score":0.75}"#, "")
+    let d = maum.verify.judge_check(m, .Some(0), false, r#"{"score":0.75}"#, "")
     assert d.ok
     assert d.metric == .Some(0.75)
-    let e = soom.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, r#"{"score":"high"}"#, "")
+    let e = maum.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, r#"{"score":"high"}"#, "")
     assert !e.ok
     assert e.metric.is_none()
-    let f = soom.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, "not json", "")
+    let f = maum.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, "not json", "")
     assert !f.ok
-    let g = soom.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, "{}", "")
+    let g = maum.verify.judge_check(spec("c", .Some("score"), false, 1000), .Some(0), false, "{}", "")
     assert !g.ok
     let big = ""
     for _i in 0..300 { big.push("x") }
-    let h = soom.verify.judge_check(spec("c", .None, false, 1000), .Some(0), false, "", big)
+    let h = maum.verify.judge_check(spec("c", .None, false, 1000), .Some(0), false, "", big)
     assert h.stderr_tail.len() <= 200
     assert h.stderr_tail.ends_with("xxxx")
 }
 
 test "passes compares candidate against baseline" {
-    let p = soom.policy.default_policy("/h")
+    let p = maum.policy.default_policy("/h")
     p.checks.push(spec("eval", .Some("score"), true, 1000))
     let base = [oc("eval", true, .Some(0.5), false)].to_vec()
     let same = [oc("eval", true, .Some(0.5), false)].to_vec()
-    assert soom.verify.passes(base, same, p) is .None
+    assert maum.verify.passes(base, same, p) is .None
     let up = [oc("eval", true, .Some(0.6), false)].to_vec()
-    assert soom.verify.passes(base, up, p) is .None
+    assert maum.verify.passes(base, up, p) is .None
     let down = [oc("eval", true, .Some(0.4), false)].to_vec()
-    assert soom.verify.passes(base, down, p) == .Some("metric_regressed")
+    assert maum.verify.passes(base, down, p) == .Some("metric_regressed")
     let failed = [oc("eval", false, .Some(0.5), false)].to_vec()
-    assert soom.verify.passes(base, failed, p) == .Some("check_failed")
+    assert maum.verify.passes(base, failed, p) == .Some("check_failed")
     let timed = [oc("eval", false, .Some(0.5), true)].to_vec()
-    assert soom.verify.passes(base, timed, p) == .Some("check_timeout")
+    assert maum.verify.passes(base, timed, p) == .Some("check_timeout")
     let badbase = [oc("eval", false, .Some(0.5), false)].to_vec()
-    assert soom.verify.passes(badbase, same, p) == .Some("baseline_invalid")
-    let empty = soom.policy.default_policy("/h")
-    assert soom.verify.passes(base, same, empty) == .Some("no_checks")
+    assert maum.verify.passes(badbase, same, p) == .Some("baseline_invalid")
+    let empty = maum.policy.default_policy("/h")
+    assert maum.verify.passes(base, same, empty) == .Some("no_checks")
 
-    let q = soom.policy.default_policy("/h")
+    let q = maum.policy.default_policy("/h")
     q.checks.push(spec("plain", .None, true, 1000))
     let b2 = [oc("plain", true, .None, false)].to_vec()
     let c2 = [oc("plain", true, .None, false)].to_vec()
-    assert soom.verify.passes(b2, c2, q) is .None
+    assert maum.verify.passes(b2, c2, q) is .None
 }
 
 test "run_checks executes real commands with metrics" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        let td = std.r#test.TempDir.with_prefix("soom-verify")?
+        let td = std.r#test.TempDir.with_prefix("maum-verify")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root = std.r#test.TempDir.path(td).clone()
         std.sys.write_text(std.path.join(root, "AGENTS.md"), "OK\n")?
-        let p = soom.policy.default_policy(root)
-        p.checks.push(soom.policy.CheckSpec { name: "score", cmd: ["/bin/sh", "-c", r#"echo '{"score": 0.75}'"#].to_vec(), metric_json: .Some("score"), must_not_regress: true, timeout_ms: 5000 })
-        p.checks.push(soom.policy.CheckSpec { name: "fail3", cmd: ["/bin/sh", "-c", "exit 3"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
-        p.checks.push(soom.policy.CheckSpec { name: "envcwd", cmd: ["/bin/sh", "-c", r#"test -n "$SOOM_HARNESS" && test -f "$SOOM_HARNESS/AGENTS.md" && test "$PWD" = "$SOOM_HARNESS""#].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
-        let res = soom.verify.run_checks(p, root)
+        let p = maum.policy.default_policy(root)
+        p.checks.push(maum.policy.CheckSpec { name: "score", cmd: ["/bin/sh", "-c", r#"echo '{"score": 0.75}'"#].to_vec(), metric_json: .Some("score"), must_not_regress: true, timeout_ms: 5000 })
+        p.checks.push(maum.policy.CheckSpec { name: "fail3", cmd: ["/bin/sh", "-c", "exit 3"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        p.checks.push(maum.policy.CheckSpec { name: "envcwd", cmd: ["/bin/sh", "-c", r#"test -n "$MAUM_HARNESS" && test -f "$MAUM_HARNESS/AGENTS.md" && test "$PWD" = "$MAUM_HARNESS""#].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        let res = maum.verify.run_checks(p, root)
         assert res.len() == 3
         assert res[0].ok
         assert res[0].metric == .Some(0.75)
@@ -97,13 +97,13 @@ test "run_checks executes real commands with metrics" {
 
 test "run_checks timeout and missing program" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        let td = std.r#test.TempDir.with_prefix("soom-verify2")?
+        let td = std.r#test.TempDir.with_prefix("maum-verify2")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root = std.r#test.TempDir.path(td).clone()
-        let p = soom.policy.default_policy(root)
-        p.checks.push(soom.policy.CheckSpec { name: "slow", cmd: ["/bin/sh", "-c", "sleep 2"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 100 })
-        p.checks.push(soom.policy.CheckSpec { name: "missing", cmd: ["/nonexistent/prog"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
-        let res = soom.verify.run_checks(p, root)
+        let p = maum.policy.default_policy(root)
+        p.checks.push(maum.policy.CheckSpec { name: "slow", cmd: ["/bin/sh", "-c", "sleep 2"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 100 })
+        p.checks.push(maum.policy.CheckSpec { name: "missing", cmd: ["/nonexistent/prog"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        let res = maum.verify.run_checks(p, root)
         assert res.len() == 2
         assert !res[0].ok
         assert res[0].timed_out

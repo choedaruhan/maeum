@@ -1,11 +1,11 @@
-namespace soom
+namespace maum
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process } {
-    let all: Vec<str> = ["soom".clone()]
+    let all: Vec<str> = ["maum".clone()]
     for a in std.os.args() {
         all.push(a.clone())
     }
-    provide { soom.thinker.Thinker.AgentInbox } {
-        soom.cli.run(all)
+    provide { maum.thinker.Thinker.AgentInbox } {
+        maum.cli.run(all)
     }
 }

@@ -1,4 +1,4 @@
-namespace soom.paths
+namespace maum.paths
 
 /// True when `rel` is a plain relative path with no empty, `.` or `..` component.
 pub fn is_safe_rel(rel: str) -> bool {
