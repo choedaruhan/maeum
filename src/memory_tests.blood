@@ -1,0 +1,197 @@
+namespace maeum.memory
+
+test "format_id pads to four digits" {
+    assert maeum.memory.format_id(1) == "s_0001"
+    assert maeum.memory.format_id(12345) == "s_12345"
+}
+
+test "truncate_utf8 respects char boundaries" {
+    assert maeum.memory.truncate_utf8("abcdef", 3) == "abc"
+    assert maeum.memory.truncate_utf8("abc", 10) == "abc"
+    assert maeum.memory.truncate_utf8("가가가", 4) == "가"
+}
+
+test "query tokens lowercase and dedupe" {
+    let t = maeum.memory.query_tokens("Dark  colors dark")
+    assert t.len() == 2
+    assert t[0] == "dark"
+    assert t[1] == "colors"
+}
+
+test "score_seed weights title and body" {
+    let s = maeum.memory.Seed {
+        id: "s_0001".clone(),
+        title: "Dark mode".clone(),
+        body: "nice colors".clone(),
+        created_at: 0,
+        source: "learn".clone(),
+        hits: 0,
+        last_recalled_at: .None,
+    }
+    let tokens = ["dark".clone(), "colors".clone()].to_vec()
+    assert maeum.memory.score_seed(s, tokens) == 3
+}
+
+test "store assigns sequential ids and writes seed files" {
+    provide { std.sys.MemFs } {
+        let a = maeum.memory.store("/s", "T1", "B1", "learn", 5)?
+        assert a.id == "s_0001"
+        assert a.hits == 0
+        assert a.last_recalled_at is .None
+        let raw = std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")?
+        let dec: maeum.memory.Seed = std.json.decode<maeum.memory.Seed>(raw)?
+        assert dec.title == "T1"
+        assert dec.body == "B1"
+        assert dec.source == "learn"
+        assert dec.created_at == 5
+        let b = maeum.memory.store("/s", "T2", "B2", "breathe", 6)?
+        assert b.id == "s_0002"
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 2
+        assert all[0].id == "s_0001"
+        assert all[1].id == "s_0002"
+        assert maeum.memory.count("/s") == 2
+    }
+}
+
+test "recall ranks, bumps hits, and persists" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
+        let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 2)?
+        let _ = maeum.memory.store("/s", "PPT deck", "slides", "learn", 3)?
+        let hits = maeum.memory.recall("/s", "dark colors", 5, 9)?
+        assert hits.len() == 1
+        assert hits[0].id == "s_0001"
+        assert hits[0].hits == 1
+        assert hits[0].last_recalled_at == .Some(9)
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].hits == 1
+        let hits2 = maeum.memory.recall("/s", "jwt tokens", 5, 10)?
+        assert hits2.len() == 1
+        assert hits2[0].id == "s_0002"
+        assert maeum.memory.recall("/s", "zzz", 5, 11)?.len() == 0
+        assert maeum.memory.recall("/s", "   ", 5, 11)?.len() == 0
+    }
+}
+
+test "get bumps a seed" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "T", "B", "learn", 1)?
+        let g = maeum.memory.get("/s", "s_0001", 20)?
+        let gh = match g {
+            .Some(v) => v.hits,
+            .None => 99,
+        }
+        assert gh == 1
+        let gl: Option<u64> = match g {
+            .Some(v) => v.last_recalled_at,
+            .None => .None,
+        }
+        assert gl == .Some(20)
+        assert maeum.memory.get("/s", "s_9999", 20)?.is_none()
+    }
+}
+
+test "forget spares current batch and keeps ids monotonic" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "A", "a", "learn", 1)?
+        let _ = maeum.memory.store("/s", "B", "b", "learn", 2)?
+        let _ = maeum.memory.store("/s", "C", "c", "learn", 3)?
+        let d = maeum.memory.store("/s", "D", "d", "learn", 4)?
+        assert d.id == "s_0004"
+        let forgot = maeum.memory.forget_excess("/s", 3, ["s_0004"], 100)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 3
+        assert all[0].id == "s_0002"
+        assert all[1].id == "s_0003"
+        assert all[2].id == "s_0004"
+        let fg = std.sys.Fs.read_text("/s/memory/forgotten.jsonl")?
+        assert fg.contains("\"id\":\"s_0001\"")
+        // id does not reuse the forgotten number
+        let e2 = maeum.memory.store("/s", "E", "e", "learn", 5)?
+        assert e2.id == "s_0005"
+    }
+}
+
+test "forget prefers lowest hits" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "alpha", "x", "learn", 1)?
+        let _ = maeum.memory.store("/s", "beta", "x", "learn", 2)?
+        let _ = maeum.memory.recall("/s", "alpha", 5, 10)?
+        let _ = maeum.memory.store("/s", "gamma", "x", "learn", 3)?
+        let forgot = maeum.memory.forget_excess("/s", 2, ["s_0003"], 20)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 2
+        assert all[0].id == "s_0001"
+        assert all[1].id == "s_0003"
+    }
+}
+
+test "forget tie-breaks by recency then created then id" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "one", "x", "learn", 1)?
+        let _ = maeum.memory.store("/s", "two", "x", "learn", 2)?
+        let _ = maeum.memory.get("/s", "s_0001", 10)?
+        let _ = maeum.memory.get("/s", "s_0002", 20)?
+        let _ = maeum.memory.store("/s", "three", "x", "learn", 3)?
+        let forgot = maeum.memory.forget_excess("/s", 2, ["s_0003"], 30)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].id == "s_0002"
+        assert all[1].id == "s_0003"
+    }
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "a", "x", "learn", 1)?
+        let _ = maeum.memory.store("/s", "b", "x", "learn", 2)?
+        let forgot = maeum.memory.forget_excess("/s", 1, ["s_0001", "s_0002"], 99)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].id == "s_0002"
+    }
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "a", "x", "learn", 1)?
+        let _ = maeum.memory.store("/s", "b", "x", "learn", 1)?
+        let _ = maeum.memory.store("/s", "c", "x", "learn", 1)?
+        let forgot = maeum.memory.forget_excess("/s", 2, ["s_0001", "s_0002", "s_0003"], 99)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].id == "s_0002"
+        assert all[1].id == "s_0003"
+    }
+}
+
+test "top_for_brief orders by hits then recency and truncates body" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "low", "l", "learn", 1)?
+        let _ = maeum.memory.store("/s", "hot", "h", "learn", 2)?
+        let _ = maeum.memory.recall("/s", "hot", 5, 10)?
+        let _ = maeum.memory.store("/s", "hot2", "h2", "learn", 3)?
+        let _ = maeum.memory.recall("/s", "hot2", 5, 20)?
+        let _ = maeum.memory.store("/s", "hot3", "h3", "learn", 4)?
+        let _ = maeum.memory.recall("/s", "hot3", 5, 30)?
+        let i: u64 = 0
+        while i < 8 {
+            let _ = maeum.memory.store("/s", "extra", "e", "learn", 100 + i)?
+            i += 1
+        }
+        let top = maeum.memory.top_for_brief("/s", 10, 500)?
+        assert top.len() == 10
+        assert top[0].id == "s_0004"
+        assert top[1].id == "s_0003"
+        assert top[2].id == "s_0002"
+        let _ = std.sys.Fs.remove_tree("/s")?
+        let big = ""
+        let j: u64 = 0
+        while j < 700 {
+            big.push("x")
+            j += 1
+        }
+        let _ = maeum.memory.store("/s", "big", big, "learn", 1)?
+        let top2 = maeum.memory.top_for_brief("/s", 10, 500)?
+        assert top2.len() == 1
+        assert top2[0].body.len() <= 500
+    }
+}

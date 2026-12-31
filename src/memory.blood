@@ -1,0 +1,364 @@
+namespace maeum.memory
+
+pub const BRIEF_SEEDS_MAX: u64 = 10
+pub const BRIEF_BODY_CAP: u64 = 500
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Seed {
+    pub id: str,
+    pub title: str,
+    pub body: str,
+    pub created_at: u64,
+    pub source: str,
+    pub hits: u64,
+    pub last_recalled_at: Option<u64>,
+}
+
+@derive(std.Json)
+priv struct ForgottenLine {
+    id: str,
+    title: str,
+    at: u64,
+}
+
+pub fn format_id(n: u64) -> str {
+    let digits = std.text.show(n)
+    let out = "s_"
+    let pad = if digits.len() >= 4 { 0 } else { 4 - digits.len() }
+    let i: u64 = 0
+    while i < pad {
+        out.push("0")
+        i += 1
+    }
+    out.push(digits)
+    out
+}
+
+pub fn truncate_utf8(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let end = s.floor_char_boundary(max_bytes)
+    s[0..end].clone()
+}
+
+pub fn query_tokens(query: str) -> Vec<str> {
+    let low = std.text.ascii_lower_str(query)
+    let out: Vec<str> = Vec.new()
+    for w in low.split(" ") {
+        if w.len() == 0 { continue }
+        if !out.contains(w) { out.push(w.clone()) }
+    }
+    out
+}
+
+pub fn score_seed(seed: Seed, tokens: [str]) -> u64 {
+    let tl = std.text.ascii_lower_str(seed.title)
+    let bl = std.text.ascii_lower_str(seed.body)
+    let total: u64 = 0
+    for tok in tokens {
+        if tl.contains(tok) { total += 2 }
+        if bl.contains(tok) { total += 1 }
+    }
+    total
+}
+
+priv fn id_num(id: str) -> u64 {
+    if !id.starts_with("s_") { return 0 }
+    let num: Option<u64> = try std.num.parse_u64(id[2..id.len()])
+    num ?? 0
+}
+
+priv fn seeds_dir(state: str) -> str {
+    std.path.join(state, "memory/seeds")
+}
+
+priv fn memory_dir(state: str) -> str {
+    std.path.join(state, "memory")
+}
+
+priv fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let bytes = std.sys.Fs.read(path) catch { _ => return .None }
+    let parsed: Option<str> = try std.bytes.to_str(bytes)
+    parsed
+}
+
+priv fn write_seed(state: str, s: Seed) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = seeds_dir(state)
+    std.sys.Fs.make_dir_all(dir)?
+    let text = std.json.encode<Seed>(s)
+    text.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(dir, "${s.id}.json"), std.bytes.of_str(text))?
+}
+
+pub fn load_all(state: str) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Seed> = Vec.new()
+    let dir = seeds_dir(state)
+    if !(std.sys.Fs.exists(dir) catch { _ => false }) { return out }
+    let entries = std.sys.Fs.list(dir)?
+    for e in entries {
+        if e.kind is .File && e.name.ends_with(".json") {
+            let pv = read_opt(std.path.join(dir, e.name))
+            if pv is .None { continue }
+            let text = pv ?? ""
+            let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(text)
+            match dec {
+                .Ok(s) => out.push(s),
+                .Err(_) => {}
+            }
+        }
+    }
+    out.sort_by { (a: Seed, b: Seed) -> std.Ordering => id_num(a.id).cmp(id_num(b.id)) }
+    out
+}
+
+pub fn count(state: str) -> u64 needs { std.sys.Fs } {
+    let all = load_all(state) catch { _ => return 0 }
+    all.len()
+}
+
+priv fn max_forgotten_id(state: str) -> u64 needs { std.sys.Fs } {
+    let path = std.path.join(memory_dir(state), "forgotten.jsonl")
+    let pv = read_opt(path)
+    if pv is .None { return 0 }
+    let text = pv ?? ""
+    let max: u64 = 0
+    for line in text.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let parsed = maeum.jsonutil.parse(t)
+        if parsed is .Some(v) {
+            let id = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id")) ?? ""
+            let n = id_num(id)
+            if n > max { max = n }
+        }
+    }
+    max
+}
+
+pub fn store(state: str, title: str, body: str, source: str, now_ns: u64) -> Seed needs { std.sys.Fs } fails { std.sys.IoError } {
+    let max: u64 = 0
+    for e in load_all(state)? {
+        let n = id_num(e.id)
+        if n > max { max = n }
+    }
+    let fg = max_forgotten_id(state)
+    let base = if fg > max { fg } else { max }
+    let id = format_id(base + 1)
+    let s = Seed {
+        id: id.clone(),
+        title: title.clone(),
+        body: body.clone(),
+        created_at: now_ns,
+        source: source.clone(),
+        hits: 0,
+        last_recalled_at: .None,
+    }
+    write_seed(state, s)?
+    s
+}
+
+pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(seeds_dir(state), "${id}.json")
+    let pv = read_opt(path)
+    if pv is .None { return .None }
+    let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(pv ?? "")
+    let s = match dec {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    let s2 = Seed {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        body: s.body.clone(),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: s.hits + 1,
+        last_recalled_at: .Some(now_ns),
+    }
+    write_seed(state, s2)?
+    .Some(s2)
+}
+
+priv fn ranks_before(a: Seed, sa: u64, b: Seed, sb: u64) -> bool {
+    if sa != sb { return sa > sb }
+    if a.hits != b.hits { return a.hits > b.hits }
+    id_num(a.id) < id_num(b.id)
+}
+
+pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Seed> = Vec.new()
+    let tokens = query_tokens(query)
+    if tokens.len() == 0 { return out }
+    let all = load_all(state)?
+    let n = all.len()
+    let scores: Vec<u64> = Vec.new()
+    let idx: Vec<u64> = Vec.new()
+    let i: u64 = 0
+    while i < n {
+        let sc = score_seed(all[i], tokens)
+        scores.push(sc)
+        if sc > 0 { idx.push(i) }
+        i += 1
+    }
+    let m = idx.len()
+    let a: u64 = 0
+    while a < m {
+        let best = a
+        let b = a + 1
+        while b < m {
+            let ia = idx[best]
+            let ib = idx[b]
+            if ranks_before(all[ib], scores[ib], all[ia], scores[ia]) { best = b }
+            b += 1
+        }
+        let tmp = idx[a]
+        idx[a] = idx[best]
+        idx[best] = tmp
+        a += 1
+    }
+    let k: u64 = 0
+    while k < m && k < limit {
+        let s = all[idx[k]]
+        let bumped = Seed {
+            id: s.id.clone(),
+            title: s.title.clone(),
+            body: s.body.clone(),
+            created_at: s.created_at,
+            source: s.source.clone(),
+            hits: s.hits + 1,
+            last_recalled_at: .Some(now_ns),
+        }
+        write_seed(state, bumped)?
+        out.push(bumped)
+        k += 1
+    }
+    out
+}
+
+priv fn less_valuable(a: Seed, b: Seed) -> bool {
+    if a.hits != b.hits { return a.hits < b.hits }
+    let ka = a.last_recalled_at ?? 0
+    let kb = b.last_recalled_at ?? 0
+    if ka != kb { return ka < kb }
+    if a.created_at != b.created_at { return a.created_at < b.created_at }
+    id_num(a.id) < id_num(b.id)
+}
+
+priv fn is_protected(protect: [str], id: str) -> bool {
+    for p in protect {
+        if p == id { return true }
+    }
+    false
+}
+
+priv fn append_forgotten(state: str, s: Seed, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = memory_dir(state)
+    std.sys.Fs.make_dir_all(dir)?
+    let path = std.path.join(dir, "forgotten.jsonl")
+    let cur = read_opt(path) ?? ""
+    let out = cur.clone()
+    let line = ForgottenLine { id: s.id.clone(), title: s.title.clone(), at: now_ns }
+    out.push(std.json.encode<ForgottenLine>(line))
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+pub fn forget_excess(state: str, max_seeds: u64, protect: [str], now_ns: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = load_all(state)?
+    let total = all.len()
+    if total <= max_seeds { return 0 }
+    let alive: Vec<bool> = Vec.new()
+    let z: u64 = 0
+    while z < total {
+        alive.push(true)
+        z += 1
+    }
+    let forgotten: u64 = 0
+    let remaining = total
+    while remaining > max_seeds {
+        let victim: Option<u64> = .None
+        let i: u64 = 0
+        while i < total {
+            if alive[i] && !is_protected(protect, all[i].id) {
+                match victim {
+                    .None => { victim = .Some(i) }
+                    .Some(v) => {
+                        if less_valuable(all[i], all[v]) { victim = .Some(i) }
+                    }
+                }
+            }
+            i += 1
+        }
+        if victim is .None {
+            let j: u64 = 0
+            while j < total {
+                if alive[j] {
+                    match victim {
+                        .None => { victim = .Some(j) }
+                        .Some(v) => {
+                            if less_valuable(all[j], all[v]) { victim = .Some(j) }
+                        }
+                    }
+                }
+                j += 1
+            }
+        }
+        let vi = victim ?? 0
+        alive[vi] = false
+        let s = all[vi]
+        std.sys.Fs.remove(std.path.join(seeds_dir(state), "${s.id}.json"))?
+        append_forgotten(state, s, now_ns)?
+        forgotten += 1
+        remaining -= 1
+    }
+    forgotten
+}
+
+priv fn brief_prefers(a: Seed, b: Seed) -> bool {
+    if a.hits != b.hits { return a.hits > b.hits }
+    let ka = a.last_recalled_at ?? 0
+    let kb = b.last_recalled_at ?? 0
+    if ka != kb { return ka > kb }
+    if a.created_at != b.created_at { return a.created_at > b.created_at }
+    id_num(a.id) < id_num(b.id)
+}
+
+pub fn top_for_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = load_all(state)?
+    let n = all.len()
+    let idx: Vec<u64> = Vec.new()
+    let i: u64 = 0
+    while i < n {
+        idx.push(i)
+        i += 1
+    }
+    let a: u64 = 0
+    while a < n {
+        let best = a
+        let b = a + 1
+        while b < n {
+            if brief_prefers(all[idx[b]], all[idx[best]]) { best = b }
+            b += 1
+        }
+        let tmp = idx[a]
+        idx[a] = idx[best]
+        idx[best] = tmp
+        a += 1
+    }
+    let out: Vec<Seed> = Vec.new()
+    let k: u64 = 0
+    while k < n && k < max_n {
+        let s = all[idx[k]]
+        out.push(Seed {
+            id: s.id.clone(),
+            title: s.title.clone(),
+            body: truncate_utf8(s.body, body_cap),
+            created_at: s.created_at,
+            source: s.source.clone(),
+            hits: s.hits,
+            last_recalled_at: s.last_recalled_at,
+        })
+        k += 1
+    }
+    out
+}
