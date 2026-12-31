@@ -1,3 +1,11 @@
 namespace soom
 
-pub fn main() -> u8 { 0 }
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    let all: Vec<str> = ["soom".clone()]
+    for a in std.os.args() {
+        all.push(a.clone())
+    }
+    provide { soom.thinker.Thinker.AgentInbox } {
+        soom.cli.run(all)
+    }
+}
