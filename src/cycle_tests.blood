@@ -695,3 +695,16 @@ test "breathe stores seed tone and sleep op updates tone" {
         assert maeum.memory.load_all("/s")?[0].tone == 1
     }
 }
+
+test "instructions separate declarative seeds from procedural rule candidates" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.cycle.breathe("/s", p, .None)?
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let ins = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "instructions")) ?? ""
+        assert ins.contains("declarative")
+        assert ins.contains("procedural")
+        assert ins.contains("kind")
+    }
+}

@@ -113,6 +113,15 @@ Each check runs with the working copy in `$MAEUM_HARNESS` and as the working dir
 Checks run on isolated copies under `<state>/work/cycle-<n>/`; the real harness is only written
 after a candidate passes and is snapshotted into `versions/<seq>/`.
 
+## Two memories (선언 vs 절차)
+
+- **Seeds are declarative memory**: what is true — principles, facts, pitfalls. Never store "always do X"
+  procedures in seeds.
+- **Procedural memory lives in the harness**: the managed `AGENTS.md` block and `skills/maeum` files,
+  written only as verified `rule` / `skill` candidates (breathe or learn→breathe). If a seed turns out
+  to be a procedure, the Thinker opens a journal question or lowers the seed and proposes a `rule`
+  candidate on the next breathe.
+
 ## Discernment (慧)
 
 - Every seed carries `importance`: 1 note, 2 working (default for old seeds), 3 core.
