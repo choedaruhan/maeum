@@ -241,6 +241,10 @@ priv fn run_breathe(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 ne
                 err("maeum: ${message}")
                 1
             }
+            .Learned { stored, forgotten } => {
+                out("learn done: stored ${stored}, forgotten ${forgotten}\n")
+                0
+            }
         },
     }
 }
@@ -269,6 +273,10 @@ priv fn run_sleep(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
             .Failed { message } => {
                 err("maeum: ${message}")
                 1
+            }
+            .Learned { stored, forgotten } => {
+                out("learn done: stored ${stored}, forgotten ${forgotten}\n")
+                0
             }
         },
     }

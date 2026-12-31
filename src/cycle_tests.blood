@@ -238,3 +238,238 @@ test "duplicate journal ops in one response are rejected" {
         assert maeum.cycle.load_records("/s")?[0].status == .PendingResponse
     }
 }
+
+test "learn pending writes materials brief without observing events" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/s/events/in")?
+        std.sys.write_text("/s/events/in/x.jsonl", "{\"text\":\"e\"}\n")?
+        let p = maeum.policy.default_policy("/h")
+        let mats: Vec<maeum.learn.Material> = [maeum.learn.Material { path: "/m/book.md".clone(), name: "book.md".clone(), content: "BOOK".clone() }].to_vec()
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let o = maeum.cycle.learn("/s", p, mats)?
+            assert o == .Pending { brief_path: "/s/inbox/brief-1.json", response_path: "/s/inbox/response-1.json" }
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "mode")) ?? "") == "learn"
+        let mv = maeum.jsonutil.field(v, "materials")
+        match mv {
+            .List { items } => {
+                assert items.len() == 1
+                let m0 = std.json.Value.at(mv, 0)?
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(m0, "content")) ?? "") == "BOOK"
+            }
+            _ => assert false,
+        }
+        let evs = maeum.jsonutil.field(v, "events")
+        match evs {
+            .List { items } => assert items.len() == 0,
+            _ => assert false,
+        }
+        let sd = maeum.jsonutil.field(v, "seeds")
+        match sd {
+            .List { items } => assert items.len() == 0,
+            _ => assert false,
+        }
+        assert !(maeum.jsonutil.field(v, "harness") is .Null)
+        assert !(maeum.jsonutil.field(v, "journal") is .Null)
+        assert !(maeum.jsonutil.field(v, "versions") is .Null)
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "instructions")) ?? "").len() > 0
+        assert !(std.sys.Fs.exists("/s/events.jsonl") catch { _ => false })
+        assert std.sys.Fs.exists("/s/events/in/x.jsonl")?
+        assert std.sys.Fs.exists("/s/inbox/brief-1.json")?
+        let rec = std.sys.Fs.read_text("/s/cycles/1.json")?
+        let rv = maeum.jsonutil.parse(rec) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(rv, "kind")) ?? "") == "learn"
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(rv, "status")) ?? "") == "pending_response"
+    }
+}
+
+test "learn stores seeds, journals, and deletes the brief" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, Vec.new())?
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[{"op":"open","kind":"lesson","text":"L","evidence":[]}],"seeds":[{"title":"Title","body":"Body"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            assert o == .Learned { stored: 1, forgotten: 0 }
+        }
+        let seeds = maeum.memory.load_all("/s")?
+        assert seeds.len() == 1
+        assert seeds[0].id == "s_0001"
+        assert seeds[0].title == "Title"
+        assert seeds[0].body == "Body"
+        assert seeds[0].source == "learn"
+        assert maeum.journal.list("/s")?.len() == 1
+        assert !(std.sys.Fs.exists("/s/inbox/brief-1.json") catch { _ => false })
+        let recs = maeum.cycle.load_records("/s")?
+        assert recs[0].status == .Done
+    }
+}
+
+test "learn rejects candidates and stays pending" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, Vec.new())?
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","target":"AGENTS.md#maeum","content":"x"}],"seeds":[{"title":"T","body":"B"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            let msg = match o {
+                .Failed { message } => message,
+                _ => "",
+            }
+            assert msg.len() > 0
+        }
+        assert maeum.memory.count("/s") == 0
+        assert maeum.journal.list("/s")?.len() == 0
+        assert std.sys.Fs.exists("/s/inbox/brief-1.json")?
+        assert maeum.cycle.load_records("/s")?[0].status == .PendingResponse
+    }
+}
+
+test "learn rejects empty and oversized seeds" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, Vec.new())?
+        }
+        let empty = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"","body":"x"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(empty)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            let f = match o {
+                .Failed { .. } => true,
+                _ => false,
+            }
+            assert f
+        }
+        let recs = maeum.cycle.load_records("/s")?
+        assert recs[0].last_error == .Some("bad_seed")
+        assert recs[0].status == .PendingResponse
+        assert maeum.memory.count("/s") == 0
+        p.memory_max_body_bytes = 4
+        let big = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"12345"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(big)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            let f = match o {
+                .Failed { .. } => true,
+                _ => false,
+            }
+            assert f
+        }
+        let recs2 = maeum.cycle.load_records("/s")?
+        assert recs2[0].last_error == .Some("seed_too_large")
+        assert recs2[0].status == .PendingResponse
+        assert maeum.memory.count("/s") == 0
+        assert std.sys.Fs.exists("/s/inbox/brief-1.json")?
+    }
+}
+
+test "learn resumes pending cycle without new seq" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            assert o == .Pending { brief_path: "/s/inbox/brief-1.json", response_path: "/s/inbox/response-1.json" }
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"B"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            assert o == .Learned { stored: 1, forgotten: 0 }
+        }
+        assert maeum.cycle.load_records("/s")?.len() == 1
+        assert !(std.sys.Fs.exists("/s/inbox/brief-1.json") catch { _ => false })
+    }
+}
+
+test "learn forgets excess while protecting the new batch" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        p.memory_max_seeds = 1
+        let _ = maeum.memory.store("/s", "old", "o", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, Vec.new())?
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"new","body":"b"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            assert o == .Learned { stored: 1, forgotten: 1 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].title == "new"
+    }
+}
+
+test "breathe stores response seeds" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].source == "breathe"
+        assert all[0].title == "T"
+    }
+}
+
+test "sleep stores response seeds" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"S","body":"B"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].source == "sleep"
+    }
+}
+
+test "brief includes up to ten seeds with truncated bodies" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let i: u64 = 0
+        while i < 10 {
+            let _ = maeum.memory.store("/s", "t${i}", "short", "learn", i + 1)?
+            i += 1
+        }
+        let big = ""
+        let j: u64 = 0
+        while j < 700 {
+            big.push("x")
+            j += 1
+        }
+        let _ = maeum.memory.store("/s", "big", big, "learn", 11)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/s", p, .None)?
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let sv = maeum.jsonutil.field(v, "seeds")
+        match sv {
+            .List { items } => {
+                assert items.len() == 10
+                let k: u64 = 0
+                while k < items.len() {
+                    let it = std.json.Value.at(sv, k)?
+                    let body = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "body")) ?? ""
+                    assert body.len() <= 500
+                    assert !(maeum.jsonutil.field(it, "id") is .Null)
+                    k += 1
+                }
+            }
+            _ => assert false,
+        }
+    }
+}

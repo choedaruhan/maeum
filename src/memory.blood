@@ -157,6 +157,15 @@ pub fn store(state: str, title: str, body: str, source: str, now_ns: u64) -> See
     s
 }
 
+pub fn store_many(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, now_ns: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<Seed> = Vec.new()
+    for d in drafts {
+        let s = store(state, d.title, d.body, source, now_ns)?
+        out.push(s)
+    }
+    out
+}
+
 pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)

@@ -26,6 +26,7 @@ pub enum Outcome {
     Pending { brief_path: str, response_path: str },
     Done { applied: u64, rejected: u64 },
     Failed { message: str },
+    Learned { stored: u64, forgotten: u64 },
 }
 
 @derive(std.Json)
@@ -95,6 +96,8 @@ priv struct Brief {
     journal: BriefJournal,
     versions: BriefVersions,
     budgets: BriefBudgets,
+    seeds: Vec<maeum.memory.Seed>,
+    materials: Vec<maeum.learn.Material>,
     instructions: str,
 }
 
@@ -225,7 +228,8 @@ priv fn copy_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
     }
 }
 
-pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let brief_seeds = maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
     let rule_body: Option<str> = .None
     let rf = std.path.join(p.harness, p.rule_file)
     if std.sys.Fs.exists(rf) catch { _ => false } {
@@ -281,7 +285,12 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     }
 
     let mode = maeum.model.cycle_kind_str(r.kind).clone()
-    let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}]}. Rule target is \"AGENTS.md#maeum\"; skill target is \"skills/maeum/<id>/SKILL.md\". Sleep responses must have an empty candidates array."
+    let extra = if r.kind is .Learn {
+        "Read materials and distill them into your own words; write seeds [{\"title\": \"...\", \"body\": \"...\"}]; leave candidates empty; do not copy the source; do not duplicate existing seeds."
+    } else {
+        "You may add seeds [{\"title\": \"...\", \"body\": \"...\"}] for durable lessons; do not duplicate existing seeds."
+    }
+    let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}], \"seeds\": [{\"title\": \"...\", \"body\": \"...\"}]}. Rule target is \"AGENTS.md#maeum\"; skill target is \"skills/maeum/<id>/SKILL.md\". Sleep and learn responses must have an empty candidates array. ${extra}"
     let brief = Brief {
         schema: 1,
         cycle: r.seq,
@@ -302,6 +311,8 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
             max_changed_bytes_per_cycle: p.budgets.max_changed_bytes_per_cycle,
             max_rule_lines: p.budgets.max_rule_lines,
         },
+        seeds: brief_seeds,
+        materials: materials.clone(),
         instructions,
     }
     let text = std.json.encode<Brief>(brief)
@@ -372,7 +383,7 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
                 outcomes: Vec.new(),
                 applied: Vec.new(),
             }
-            let bj = build_brief(state, p, r, now)?
+            let bj = build_brief(state, p, r, now, Vec.new())?
             write_text_if_absent(brief_abs(state, seq), bj)?
             save_record(state, r)?
             r
@@ -399,6 +410,17 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
     }
     let journal_ops = resp.journal
     let cands = resp.candidates
+    let seeds = resp.seeds
+    match validate_seeds(seeds, p) {
+        .Some(reason) => {
+            let r = rec
+            r.last_error = .Some(reason.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: reason }
+        }
+        .None => {}
+    }
     match apply_journal_ops(state, rec.seq, journal_ops, now)? {
         .Ok(_) => {}
         .Err(msg) => {
@@ -409,6 +431,7 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
             return .Failed { message: msg }
         }
     }
+    let _sf = store_response_seeds(state, p, seeds, "breathe", now)?
     for c in cands {
         if maeum.candidates.valid_id(c.id) {
             maeum.candidates.quarantine(state, rec.seq, c, p)?
@@ -501,7 +524,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
                 outcomes: Vec.new(),
                 applied: Vec.new(),
             }
-            let bj = build_brief(state, p, r, now)?
+            let bj = build_brief(state, p, r, now, Vec.new())?
             write_text_if_absent(brief_abs(state, seq), bj)?
             save_record(state, r)?
             r
@@ -527,6 +550,17 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
         }
     }
     let journal_ops = resp.journal
+    let seeds = resp.seeds
+    match validate_seeds(seeds, p) {
+        .Some(reason) => {
+            let r = rec
+            r.last_error = .Some(reason.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: reason }
+        }
+        .None => {}
+    }
     match apply_journal_ops(state, rec.seq, journal_ops, now)? {
         .Ok(_) => {}
         .Err(msg) => {
@@ -537,9 +571,118 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
             return .Failed { message: msg }
         }
     }
+    let _sf = store_response_seeds(state, p, seeds, "sleep", now)?
     let r = rec
     r.status = .Done
     r.updated_at = std.sys.Clock.now()
     save_record(state, r)?
     .Done { applied: 0, rejected: 0 }
+}
+
+priv fn validate_seeds(seeds: Vec<maeum.model.SeedDraft>, p: maeum.policy.Policy) -> Option<str> {
+    for s in seeds {
+        if s.title.len() == 0 || s.body.len() == 0 { return .Some("bad_seed".clone()) }
+        if s.body.len() > p.memory_max_body_bytes { return .Some("seed_too_large".clone()) }
+    }
+    .None
+}
+
+priv fn store_response_seeds(state: str, p: maeum.policy.Policy, seeds: Vec<maeum.model.SeedDraft>, source: str, now: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let created = maeum.memory.store_many(state, seeds, source, now)?
+    let protect: Vec<str> = Vec.new()
+    for c in created {
+        protect.push(c.id.clone())
+    }
+    maeum.memory.forget_excess(state, p.memory_max_seeds, protect, now)?
+}
+
+pub fn has_pending(state: str, kind: maeum.model.CycleKind) -> bool needs { std.sys.Fs } {
+    let recs = load_records(state) catch { _ => return false }
+    for r in recs {
+        if r.kind == kind && r.status is .PendingResponse { return true }
+    }
+    false
+}
+
+pub fn learn(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Material>) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    let records = load_records(state)?
+    let pending: Option<CycleRecord> = .None
+    for r in move records {
+        if r.kind == .Learn && r.status is .PendingResponse {
+            pending = .Some(r)
+        }
+    }
+    let rec: CycleRecord = match pending {
+        .Some(r) => r,
+        .None => {
+            let seq = next_seq(state)?
+            let r = CycleRecord {
+                seq,
+                kind: .Learn,
+                status: .PendingResponse,
+                created_at: now,
+                updated_at: now,
+                ingest_added: 0,
+                ingest_skipped: 0,
+                ingest_invalid: 0,
+                last_error: .None,
+                outcomes: Vec.new(),
+                applied: Vec.new(),
+            }
+            let bj = build_brief(state, p, r, now, materials)?
+            write_text_if_absent(brief_abs(state, seq), bj)?
+            save_record(state, r)?
+            r
+        }
+    }
+    let bpath = brief_abs(state, rec.seq)
+    let rpath = response_abs(state, rec.seq)
+    let bjson = read_text_opt(bpath) ?? ""
+    let got = maeum.thinker.Thinker.think(bpath.clone(), rpath.clone(), bjson)
+    if got is .None {
+        return .Pending { brief_path: bpath, response_path: rpath }
+    }
+    let parsed = maeum.response.parse_response(got ?? "", rec.seq, .Learn)
+    let resp = match parsed {
+        .Ok(v) => v,
+        .Err(e) => {
+            let r = rec
+            let et = maeum.response.error_text(e)
+            r.last_error = .Some(et.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: "invalid response: ${et}" }
+        }
+    }
+    let journal_ops = resp.journal
+    let seeds = resp.seeds
+    match validate_seeds(seeds, p) {
+        .Some(reason) => {
+            let r = rec
+            r.last_error = .Some(reason.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: reason }
+        }
+        .None => {}
+    }
+    match apply_journal_ops(state, rec.seq, journal_ops, now)? {
+        .Ok(_) => {}
+        .Err(msg) => {
+            let r = rec
+            r.last_error = .Some(msg.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: msg }
+        }
+    }
+    let stored = seeds.len()
+    let forgotten = store_response_seeds(state, p, seeds, "learn", now)?
+    std.sys.Fs.remove(bpath)?
+    let r = rec
+    r.status = .Done
+    r.updated_at = std.sys.Clock.now()
+    save_record(state, r)?
+    .Learned { stored, forgotten }
 }
