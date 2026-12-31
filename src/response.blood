@@ -155,14 +155,22 @@ priv fn parse_candidate(v: std.json.Value) -> Result<maeum.model.Candidate, Resp
     .Ok(maeum.model.Candidate { id, kind, title, rationale, evidence: ev, target, content })
 }
 
-priv fn importance_or(v: std.json.Value, err: ResponseError) -> Result<Option<u64>, ResponseError> {
+priv fn range_or(v: std.json.Value, lo: u64, hi: u64, err: ResponseError) -> Result<Option<u64>, ResponseError> {
     if v is .Null { return .Ok(.None) }
     let n = match maeum.jsonutil.as_u64(v) {
         .Some(x) => x,
         .None => return .Err(err),
     }
-    if n < maeum.model.IMPORTANCE_MIN || n > maeum.model.IMPORTANCE_MAX { return .Err(err) }
+    if n < lo || n > hi { return .Err(err) }
     .Ok(.Some(n))
+}
+
+priv fn importance_or(v: std.json.Value, err: ResponseError) -> Result<Option<u64>, ResponseError> {
+    range_or(v, maeum.model.IMPORTANCE_MIN, maeum.model.IMPORTANCE_MAX, err)
+}
+
+priv fn tone_or(v: std.json.Value, err: ResponseError) -> Result<Option<u64>, ResponseError> {
+    range_or(v, maeum.model.TONE_MIN, maeum.model.TONE_MAX, err)
 }
 
 priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseError> {
@@ -173,7 +181,11 @@ priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseE
         .Ok(x) => x,
         .Err(e) => return .Err(e),
     }
-    .Ok(maeum.model.SeedDraft { title, body, importance: imp_opt ?? maeum.model.IMPORTANCE_DEFAULT })
+    let tone_opt = match tone_or(maeum.jsonutil.field(v, "tone"), .BadSeed) {
+        .Ok(x) => x,
+        .Err(e) => return .Err(e),
+    }
+    .Ok(maeum.model.SeedDraft { title, body, importance: imp_opt ?? maeum.model.IMPORTANCE_DEFAULT, tone: tone_opt ?? maeum.model.TONE_NEUTRAL })
 }
 
 priv fn parse_seed_op(v: std.json.Value) -> Result<maeum.model.SeedOp, ResponseError> {
@@ -188,7 +200,11 @@ priv fn parse_seed_op(v: std.json.Value) -> Result<maeum.model.SeedOp, ResponseE
             .Ok(x) => x,
             .Err(e) => return .Err(e),
         }
-        .Ok(maeum.model.SeedOp { op: .Update, id, title, body, reason: "".clone(), importance: imp })
+        let tone_opt = match tone_or(maeum.jsonutil.field(v, "tone"), .BadSeedOp) {
+            .Ok(x) => x,
+            .Err(e) => return .Err(e),
+        }
+        .Ok(maeum.model.SeedOp { op: .Update, id, title, body, reason: "".clone(), importance: imp, tone: tone_opt })
     } else if op_s == "forget" {
         let rv = maeum.jsonutil.field(v, "reason")
         let reason: str = if rv is .Null { "".clone() } else {

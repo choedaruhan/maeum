@@ -68,13 +68,14 @@ half-applied to the harness.
 - Candidate ids must match `[a-z0-9][a-z0-9_-]{0,47}`.
 - `seed_ops` is optional and allowed only in `mode: "sleep"` (`BadSeedOp` otherwise):
   `{"op":"update","id":"s_0001","title":"...","body":"...","importance":3}` rewrites an existing seed in place
-  (keeping its id, source and hits; optional `importance` changes its weight), and
+  (keeping its id, source and hits; optional `importance` / `tone` change its weight and feeling tone), and
   `{"op":"forget","id":"s_0002","reason":"..."}` lets a seed go (appended to `forgotten.jsonl` with the reason). Every id must name an existing seed, and an
   update needs a non-empty title/body within `memory_max_body_bytes`, or the whole response is
   rejected (`bad_seed_op` / `seed_too_large`, pending stays).
 - `seeds` is optional in every mode: durable lessons written in maeum's own words. Each seed
   needs a non-empty `title` and `body`; `body` must be at most `memory_max_body_bytes`; optional
-  `importance` is 1 (note), 2 (working, default) or 3 (core) — anything else is `bad_seed`. A bad
+  `importance` is 1 (note), 2 (working, default) or 3 (core), and optional `tone` is 0 (neutral,
+  default), 1 (prefer — what worked) or 2 (caution — what hurt, beware) — anything else is `bad_seed`. A bad
   seed rejects the whole response (`bad_seed` / `seed_too_large`). Stored seeds get an id
   `s_0001`, `s_0002`, ... and `source` equal to the cycle's mode (`breathe` | `sleep` | `learn`).
 

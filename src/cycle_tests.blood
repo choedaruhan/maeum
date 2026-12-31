@@ -674,3 +674,24 @@ test "brief attention pulls seeds matching open questions" {
         }
     }
 }
+
+test "breathe stores seed tone and sleep op updates tone" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"careful","body":"this hurt","importance":2,"tone":2}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        assert maeum.memory.load_all("/s")?[0].tone == 2
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let sresp = r#"{"cycle":2,"mode":"sleep","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"update","id":"s_0001","title":"careful","body":"this hurt","tone":1}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(sresp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        assert maeum.memory.load_all("/s")?[0].tone == 1
+    }
+}

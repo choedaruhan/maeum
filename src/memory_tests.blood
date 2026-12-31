@@ -216,14 +216,14 @@ test "update_seed and forget_seed" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "old", "body", "learn", 1)?
         let _ = maeum.memory.store("/s", "keep", "kb", "learn", 2)?
-        assert maeum.memory.update_seed("/s", "s_0001", "new", "new body", .None)?
+        assert maeum.memory.update_seed("/s", "s_0001", "new", "new body", .None, .None)?
         let all = maeum.memory.load_all("/s")?
         assert all[0].title == "new"
         assert all[0].body == "new body"
         assert all[0].source == "learn"
         assert all[0].created_at == 1
-        assert !maeum.memory.update_seed("/s", "s_9999", "x", "y", .None)?
-        assert !maeum.memory.update_seed("/s", "../x", "x", "y", .None)?
+        assert !maeum.memory.update_seed("/s", "s_9999", "x", "y", .None, .None)?
+        assert !maeum.memory.update_seed("/s", "../x", "x", "y", .None, .None)?
         assert maeum.memory.forget_seed("/s", "s_0001", "merged", 50)?
         let all2 = maeum.memory.load_all("/s")?
         assert all2.len() == 1
@@ -274,7 +274,7 @@ test "importance orders memory and shields core seeds" {
         assert all[0].id == "s_0002"
         assert all[1].id == "s_0003"
         assert all[2].id == "s_0004"
-        assert maeum.memory.update_seed("/s", "s_0002", "work", "w", .Some(1))?
+        assert maeum.memory.update_seed("/s", "s_0002", "work", "w", .Some(1), .None)?
         assert maeum.memory.load_all("/s")?[0].importance == 1
     }
 }
@@ -289,5 +289,30 @@ test "search ranks without bumping hits" {
         assert r[0].hits == 0
         assert maeum.memory.load_all("/s")?[0].hits == 0
         assert maeum.memory.search("/s", "zzz", 5)?.len() == 0
+    }
+}
+
+test "tone surfaces caution and prefer seeds and is updatable" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store_full("/s", "neutral", "n", "learn", 2, 0, 1)?
+        let _ = maeum.memory.store_full("/s", "prefer", "p", "learn", 2, 1, 2)?
+        let c = maeum.memory.store_full("/s", "caution", "c", "learn", 2, 2, 3)?
+        assert c.tone == 2
+        let top = maeum.memory.top_for_brief("/s", 10, 500)?
+        assert top.len() == 3
+        assert top[0].id == "s_0003"
+        assert top[1].id == "s_0002"
+        assert top[2].id == "s_0001"
+        let g = maeum.memory.get("/s", "s_0003", 10)?
+        let gt = match g {
+            .Some(v) => v.tone,
+            .None => 9,
+        }
+        assert gt == 2
+        let _ = maeum.memory.recall("/s", "prefer", 5, 11)?
+        let all = maeum.memory.load_all("/s")?
+        assert all[1].tone == 1
+        assert maeum.memory.update_seed("/s", "s_0001", "neutral", "n", .None, .Some(2))?
+        assert maeum.memory.load_all("/s")?[0].tone == 2
     }
 }
