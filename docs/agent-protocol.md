@@ -65,13 +65,14 @@ half-applied to the harness.
   (`SleepHasCandidates` / `CandidatesNotAllowed`).
 - Candidate ids must match `[a-z0-9][a-z0-9_-]{0,47}`.
 - `seed_ops` is optional and allowed only in `mode: "sleep"` (`BadSeedOp` otherwise):
-  `{"op":"update","id":"s_0001","title":"...","body":"..."}` rewrites an existing seed in place
-  (keeping its id, source and hits), and `{"op":"forget","id":"s_0002","reason":"..."}` lets a seed
-  go (appended to `forgotten.jsonl` with the reason). Every id must name an existing seed, and an
+  `{"op":"update","id":"s_0001","title":"...","body":"...","importance":3}` rewrites an existing seed in place
+  (keeping its id, source and hits; optional `importance` changes its weight), and
+  `{"op":"forget","id":"s_0002","reason":"..."}` lets a seed go (appended to `forgotten.jsonl` with the reason). Every id must name an existing seed, and an
   update needs a non-empty title/body within `memory_max_body_bytes`, or the whole response is
   rejected (`bad_seed_op` / `seed_too_large`, pending stays).
 - `seeds` is optional in every mode: durable lessons written in maeum's own words. Each seed
-  needs a non-empty `title` and `body`; `body` must be at most `memory_max_body_bytes`. A bad
+  needs a non-empty `title` and `body`; `body` must be at most `memory_max_body_bytes`; optional
+  `importance` is 1 (note), 2 (working, default) or 3 (core) — anything else is `bad_seed`. A bad
   seed rejects the whole response (`bad_seed` / `seed_too_large`). Stored seeds get an id
   `s_0001`, `s_0002`, ... and `source` equal to the cycle's mode (`breathe` | `sleep` | `learn`).
 
@@ -109,13 +110,27 @@ Each check runs with the working copy in `$MAEUM_HARNESS` and as the working dir
 Checks run on isolated copies under `<state>/work/cycle-<n>/`; the real harness is only written
 after a candidate passes and is snapshotted into `versions/<seq>/`.
 
+## Discernment (慧)
+
+- Every seed carries `importance`: 1 note, 2 working (default for old seeds), 3 core.
+  Briefs list seeds by importance first, then hits, recency and age; forgetting
+  (`forget_excess`) forgets lower importance first. Core experience outlives trivia.
+- `maeum learn --focus "<what matters now>" <paths...>` puts `focus` into the learn brief; the
+  Thinker distils only what serves that focus or is a generally durable principle, and skips trivia.
+  Open journal questions are in the brief too. `--focus` cannot be combined with resuming a
+  pending learn cycle (usage error).
+- `maeum sleep` asks the Thinker to review seeds with discernment: promote what proved fundamental
+  (importance 3), lower trivia (1), merge duplicates (`update`), let go of stale or wrong seeds.
+- Seed JSON: `{"id","title","body","created_at","source","hits","importance","last_recalled_at"}`.
+
 ## Learning: `maeum learn <path>...`
 
 1. Pass one or more files or directories (`*.md`, recursive to depth 6, hidden dirs and
    `node_modules` skipped). They must fit `learn_max_files` files and `learn_max_bytes` bytes;
    otherwise the command fails before creating a cycle (exit 1).
 2. maeum writes `inbox/brief-<n>.json` with `mode: "learn"`, the `materials` (path, name, content),
-   the existing `seeds` (top 10 by hits/recency, bodies capped at 500 bytes) and `events: []`.
+   the `focus` (or null), the existing `seeds` (top 10 by importance/hits/recency, bodies capped at
+   500 bytes) and `events: []`.
    Learn does not observe or consume work events.
 3. Write `inbox/response-<n>.json` with `"mode": "learn"`, optional `journal` ops, `seeds` written
    in your own words (do not copy the source, do not duplicate existing seeds), and an empty

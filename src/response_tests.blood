@@ -163,3 +163,28 @@ test "parse seed ops in sleep responses" {
     assert maeum.response.parse_response(r#"{"cycle":1,"mode":"sleep","seed_ops":[{"op":"update","id":"s_0001","title":"T","body":5}]}"#, 1, .Sleep) == .Err(.BadSeedOp)
     assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"forget","id":"s_0001"}]}"#, 1, .Breathe) == .Err(.BadSeedOp)
 }
+
+test "seed importance parsing" {
+    let text = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"a","body":"b","importance":3},{"title":"c","body":"d"}]}"#
+    let r = maeum.response.parse_response(text, 1, .Breathe)
+    assert r.is_ok()
+    let resp = match r {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp.seeds[0].importance == 3
+    assert resp.seeds[1].importance == 2
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b","importance":4}]}"#, 1, .Breathe) == .Err(.BadSeed)
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b","importance":0}]}"#, 1, .Breathe) == .Err(.BadSeed)
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b","importance":"high"}]}"#, 1, .Breathe) == .Err(.BadSeed)
+    let s2 = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"update","id":"s_0001","title":"T","body":"B","importance":3},{"op":"update","id":"s_0002","title":"T","body":"B"}]}"#
+    let r2 = maeum.response.parse_response(s2, 1, .Sleep)
+    assert r2.is_ok()
+    let resp2 = match r2 {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp2.seed_ops[0].importance == .Some(3)
+    assert resp2.seed_ops[1].importance == .None
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"sleep","seed_ops":[{"op":"update","id":"s_0001","title":"T","body":"B","importance":9}]}"#, 1, .Sleep) == .Err(.BadSeedOp)
+}

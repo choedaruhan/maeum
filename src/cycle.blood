@@ -98,6 +98,7 @@ priv struct Brief {
     budgets: BriefBudgets,
     seeds: Vec<maeum.memory.Seed>,
     materials: Vec<maeum.learn.Material>,
+    focus: Option<str>,
     instructions: str,
 }
 
@@ -228,7 +229,7 @@ priv fn copy_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
     }
 }
 
-pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>, focus: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let brief_seeds = if r.kind is .Sleep {
         maeum.memory.for_sleep_brief(state, 50, maeum.memory.BRIEF_BODY_CAP)?
     } else {
@@ -292,11 +293,11 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
 
     let mode = maeum.model.cycle_kind_str(r.kind).clone()
     let extra = if r.kind is .Learn {
-        "Read materials and distill them into your own words; write seeds [{\"title\": \"...\", \"body\": \"...\"}]; leave candidates empty; do not copy the source; do not duplicate existing seeds."
+        "Read materials and distill them into your own words; write seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3}] (1 note, 2 working, 3 core); leave candidates empty; do not copy the source; do not duplicate existing seeds. Use focus and the open journal questions to decide what deserves to be remembered; skip trivia."
     } else if r.kind is .Sleep {
-        "You may add seeds [{\"title\": \"...\", \"body\": \"...\"}]. To consolidate existing memory, use seed_ops: [{\"op\": \"update\", \"id\": \"s_0001\", \"title\": \"...\", \"body\": \"...\"}, {\"op\": \"forget\", \"id\": \"s_0002\", \"reason\": \"...\"}]. Merge duplicates, generalize, and let go of what is stale; leave candidates empty."
+        "Review your seeds with discernment: elevate what proved fundamental (importance 3), keep working knowledge at 2, lower trivia to 1, merge duplicates into one updated seed, and let go of what is stale or wrong. You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3}]. Use seed_ops: [{\"op\": \"update\", \"id\": \"s_0001\", \"title\": \"...\", \"body\": \"...\", \"importance\": 3}, {\"op\": \"forget\", \"id\": \"s_0002\", \"reason\": \"...\"}]. Leave candidates empty."
     } else {
-        "You may add seeds [{\"title\": \"...\", \"body\": \"...\"}] for durable lessons; do not duplicate existing seeds."
+        "You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3}] (1 note, 2 working, 3 core) for durable lessons; do not duplicate existing seeds."
     }
     let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}], \"seeds\": [{\"title\": \"...\", \"body\": \"...\"}]}. Rule target is \"AGENTS.md#maeum\"; skill target is \"skills/maeum/<id>/SKILL.md\". Sleep and learn responses must have an empty candidates array. ${extra}"
     let brief = Brief {
@@ -321,6 +322,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         },
         seeds: brief_seeds,
         materials: materials.clone(),
+        focus: focus.clone(),
         instructions,
     }
     let text = std.json.encode<Brief>(brief)
@@ -391,7 +393,7 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
                 outcomes: Vec.new(),
                 applied: Vec.new(),
             }
-            let bj = build_brief(state, p, r, now, Vec.new())?
+            let bj = build_brief(state, p, r, now, Vec.new(), .None)?
             write_text_if_absent(brief_abs(state, seq), bj)?
             save_record(state, r)?
             r
@@ -532,7 +534,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
                 outcomes: Vec.new(),
                 applied: Vec.new(),
             }
-            let bj = build_brief(state, p, r, now, Vec.new())?
+            let bj = build_brief(state, p, r, now, Vec.new(), .None)?
             write_text_if_absent(brief_abs(state, seq), bj)?
             save_record(state, r)?
             r
@@ -595,7 +597,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
     for so in seed_ops {
         match so.op {
             .Update => {
-                let _ = maeum.memory.update_seed(state, so.id, so.title, so.body)?
+                let _ = maeum.memory.update_seed(state, so.id, so.title, so.body, so.importance)?
             }
             .Forget => {
                 let _ = maeum.memory.forget_seed(state, so.id, so.reason, now)?
@@ -650,6 +652,10 @@ pub fn has_pending(state: str, kind: maeum.model.CycleKind) -> bool needs { std.
 }
 
 pub fn learn(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Material>) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
+    learn_with_focus(state, p, materials, .None)?
+}
+
+pub fn learn_with_focus(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Material>, focus: Option<str>) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
     let now = std.sys.Clock.now()
     let records = load_records(state)?
     let pending: Option<CycleRecord> = .None
@@ -675,7 +681,7 @@ pub fn learn(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Mate
                 outcomes: Vec.new(),
                 applied: Vec.new(),
             }
-            let bj = build_brief(state, p, r, now, materials)?
+            let bj = build_brief(state, p, r, now, materials, focus)?
             write_text_if_absent(brief_abs(state, seq), bj)?
             save_record(state, r)?
             r

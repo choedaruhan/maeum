@@ -11,6 +11,7 @@ pub struct Seed {
     pub created_at: u64,
     pub source: str,
     pub hits: u64,
+    pub importance: u64 = 2,
     pub last_recalled_at: Option<u64>,
 }
 
@@ -149,6 +150,10 @@ priv fn max_forgotten_id(state: str) -> u64 needs { std.sys.Fs } {
 }
 
 pub fn store(state: str, title: str, body: str, source: str, now_ns: u64) -> Seed needs { std.sys.Fs } fails { std.sys.IoError } {
+    store_with_importance(state, title, body, source, maeum.model.IMPORTANCE_DEFAULT, now_ns)?
+}
+
+pub fn store_with_importance(state: str, title: str, body: str, source: str, importance: u64, now_ns: u64) -> Seed needs { std.sys.Fs } fails { std.sys.IoError } {
     let max: u64 = 0
     for e in load_all(state)? {
         let n = id_num(e.id)
@@ -164,6 +169,7 @@ pub fn store(state: str, title: str, body: str, source: str, now_ns: u64) -> See
         created_at: now_ns,
         source: source.clone(),
         hits: 0,
+        importance,
         last_recalled_at: .None,
     }
     write_seed(state, s)?
@@ -173,7 +179,7 @@ pub fn store(state: str, title: str, body: str, source: str, now_ns: u64) -> See
 pub fn store_many(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, now_ns: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<Seed> = Vec.new()
     for d in drafts {
-        let s = store(state, d.title, d.body, source, now_ns)?
+        let s = store_with_importance(state, d.title, d.body, source, d.importance, now_ns)?
         out.push(s)
     }
     out
@@ -197,6 +203,7 @@ pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs 
         created_at: s.created_at,
         source: s.source.clone(),
         hits: s.hits + 1,
+        importance: s.importance,
         last_recalled_at: .Some(now_ns),
     }
     write_seed(state, s2)?
@@ -250,6 +257,7 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> need
             created_at: s.created_at,
             source: s.source.clone(),
             hits: s.hits + 1,
+            importance: s.importance,
             last_recalled_at: .Some(now_ns),
         }
         write_seed(state, bumped)?
@@ -260,6 +268,7 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Vec<Seed> need
 }
 
 priv fn less_valuable(a: Seed, b: Seed) -> bool {
+    if a.importance != b.importance { return a.importance < b.importance }
     if a.hits != b.hits { return a.hits < b.hits }
     let ka = a.last_recalled_at ?? 0
     let kb = b.last_recalled_at ?? 0
@@ -339,6 +348,7 @@ pub fn forget_excess(state: str, max_seeds: u64, protect: [str], now_ns: u64) ->
 }
 
 priv fn brief_prefers(a: Seed, b: Seed) -> bool {
+    if a.importance != b.importance { return a.importance > b.importance }
     if a.hits != b.hits { return a.hits > b.hits }
     let ka = a.last_recalled_at ?? 0
     let kb = b.last_recalled_at ?? 0
@@ -380,6 +390,7 @@ pub fn top_for_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs {
             created_at: s.created_at,
             source: s.source.clone(),
             hits: s.hits,
+            importance: s.importance,
             last_recalled_at: s.last_recalled_at,
         })
         k += 1
@@ -387,7 +398,7 @@ pub fn top_for_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs {
     out
 }
 
-pub fn update_seed(state: str, id: str, title: str, body: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn update_seed(state: str, id: str, title: str, body: str, importance: Option<u64>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if !valid_seed_id(id) { return false }
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)
@@ -405,6 +416,7 @@ pub fn update_seed(state: str, id: str, title: str, body: str) -> bool needs { s
         created_at: s.created_at,
         source: s.source.clone(),
         hits: s.hits,
+        importance: importance ?? s.importance,
         last_recalled_at: s.last_recalled_at,
     }
     write_seed(state, s2)?
@@ -429,10 +441,30 @@ pub fn forget_seed(state: str, id: str, reason: str, now_ns: u64) -> bool needs 
 
 pub fn for_sleep_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = load_all(state)?
-    let out: Vec<Seed> = Vec.new()
+    let n = all.len()
+    let idx: Vec<u64> = Vec.new()
     let i: u64 = 0
-    while i < all.len() && i < max_n {
-        let s = all[i]
+    while i < n {
+        idx.push(i)
+        i += 1
+    }
+    let a: u64 = 0
+    while a < n {
+        let best = a
+        let b = a + 1
+        while b < n {
+            if brief_prefers(all[idx[b]], all[idx[best]]) { best = b }
+            b += 1
+        }
+        let tmp = idx[a]
+        idx[a] = idx[best]
+        idx[best] = tmp
+        a += 1
+    }
+    let out: Vec<Seed> = Vec.new()
+    let k: u64 = 0
+    while k < n && k < max_n {
+        let s = all[idx[k]]
         out.push(Seed {
             id: s.id.clone(),
             title: s.title.clone(),
@@ -440,9 +472,10 @@ pub fn for_sleep_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs
             created_at: s.created_at,
             source: s.source.clone(),
             hits: s.hits,
+            importance: s.importance,
             last_recalled_at: s.last_recalled_at,
         })
-        i += 1
+        k += 1
     }
     out
 }

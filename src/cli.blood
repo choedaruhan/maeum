@@ -439,12 +439,17 @@ priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     let paths: Vec<str> = Vec.new()
     let batch_dir: Option<str> = .None
     let size_opt: Option<u64> = .None
+    let focus_opt: Option<str> = .None
     let i: u64 = 2
     while i < args.len() {
         let a = args[i]
         if a == "--harness" {
             if i + 1 >= args.len() { return usage("--harness needs a value") }
             if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a == "--focus" {
+            if i + 1 >= args.len() { return usage("--focus needs a value") }
+            focus_opt = .Some(args[i + 1].clone())
             i += 2
         } else if a == "--batch" {
             if i + 1 >= args.len() { return usage("--batch needs a value") }
@@ -465,7 +470,7 @@ priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     }
     let pending = maeum.cycle.has_pending(state, .Learn)
     if pending {
-        if paths.len() > 0 || (batch_dir is .Some(_)) { return usage("learn cycle pending; run `maeum learn` to resume") }
+        if paths.len() > 0 || (batch_dir is .Some(_)) || (focus_opt is .Some(_)) { return usage("learn cycle pending; run `maeum learn` to resume") }
         let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, Vec.new())
         return finish_learn(move res)
     }
@@ -485,7 +490,7 @@ priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
                 }
             }
             .Ok(m) => {
-                let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, m)
+                let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn_with_focus(state, p, m, focus_opt)
                 finish_learn(move res)
             }
         }
@@ -498,7 +503,7 @@ priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
             1
         }
         .Ok(m) => {
-            let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, m)
+            let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn_with_focus(state, p, m, focus_opt)
             finish_learn(move res)
         }
     }

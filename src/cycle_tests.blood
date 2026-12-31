@@ -583,3 +583,54 @@ test "learn done records material paths in ledger" {
         assert lp[0] == "/m/book.md"
     }
 }
+
+test "breathe stores seed importance from response" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"core","body":"x","importance":3},{"title":"note","body":"y","importance":1}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 2
+        assert all[0].importance == 3
+        assert all[1].importance == 1
+    }
+}
+
+test "sleep seed op updates importance" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "work", "b", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"update","id":"s_0001","title":"work","body":"b","importance":3}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        assert maeum.memory.load_all("/s")?[0].importance == 3
+    }
+}
+
+test "learn focus is carried into the brief" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let o = maeum.cycle.learn_with_focus("/s", p, Vec.new(), .Some("읽기 쉬운 문서".clone()))?
+            let pend = match o {
+                .Pending { .. } => true,
+                _ => false,
+            }
+            assert pend
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "focus")) ?? "") == "읽기 쉬운 문서"
+        let ins = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "instructions")) ?? ""
+        assert ins.contains("importance")
+        assert ins.contains("focus")
+    }
+}

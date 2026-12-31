@@ -309,3 +309,20 @@ test "learn batch with nothing new reports and succeeds" {
         assert maeum.cli.run(["maeum", "learn", "--batch", "/d", "--size", "abc"].to_vec()) == 2
     }
 }
+
+test "learn focus flag reaches the brief" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        set_env("/home", "/st")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+            std.sys.Fs.make_dir_all("/m")?
+            std.sys.write_text("/m/a.md", "A")?
+            assert maeum.cli.run(["maeum", "learn", "--focus", "readable docs", "/m/a.md"].to_vec()) == 0
+            let brief = std.sys.Fs.read_text("/st/inbox/brief-1.json")?
+            let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+            assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "focus")) ?? "") == "readable docs"
+            assert maeum.cli.run(["maeum", "learn", "--focus", "x"].to_vec()) == 2
+            assert maeum.cli.run(["maeum", "learn", "--focus"].to_vec()) == 2
+        }
+    }
+}

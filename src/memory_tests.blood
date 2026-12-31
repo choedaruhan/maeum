@@ -216,14 +216,14 @@ test "update_seed and forget_seed" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "old", "body", "learn", 1)?
         let _ = maeum.memory.store("/s", "keep", "kb", "learn", 2)?
-        assert maeum.memory.update_seed("/s", "s_0001", "new", "new body")?
+        assert maeum.memory.update_seed("/s", "s_0001", "new", "new body", .None)?
         let all = maeum.memory.load_all("/s")?
         assert all[0].title == "new"
         assert all[0].body == "new body"
         assert all[0].source == "learn"
         assert all[0].created_at == 1
-        assert !maeum.memory.update_seed("/s", "s_9999", "x", "y")?
-        assert !maeum.memory.update_seed("/s", "../x", "x", "y")?
+        assert !maeum.memory.update_seed("/s", "s_9999", "x", "y", .None)?
+        assert !maeum.memory.update_seed("/s", "../x", "x", "y", .None)?
         assert maeum.memory.forget_seed("/s", "s_0001", "merged", 50)?
         let all2 = maeum.memory.load_all("/s")?
         assert all2.len() == 1
@@ -245,12 +245,36 @@ test "for_sleep_brief lists seeds by id with truncated bodies" {
             big.push("x")
             j += 1
         }
-        let _ = maeum.memory.store("/s", "one", big, "learn", 1)?
+        let _ = maeum.memory.store_with_importance("/s", "one", big, "learn", 3, 1)?
         let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
         let top = maeum.memory.for_sleep_brief("/s", 50, 500)?
         assert top.len() == 2
         assert top[0].id == "s_0001"
         assert top[0].body.len() <= 500
         assert top[1].id == "s_0002"
+    }
+}
+
+test "importance orders memory and shields core seeds" {
+    provide { std.sys.MemFs } {
+        let a = maeum.memory.store_with_importance("/s", "note", "n", "learn", 1, 1)?
+        let _b = maeum.memory.store_with_importance("/s", "work", "w", "learn", 2, 2)?
+        let c = maeum.memory.store_with_importance("/s", "core", "c", "learn", 3, 60)?
+        assert a.importance == 1
+        assert c.importance == 3
+        let top = maeum.memory.top_for_brief("/s", 10, 500)?
+        assert top[0].id == "s_0003"
+        assert top[1].id == "s_0002"
+        assert top[2].id == "s_0001"
+        let _ = maeum.memory.store("/s", "fresh", "f", "learn", 70)?
+        let forgot = maeum.memory.forget_excess("/s", 3, ["s_0004"], 100)?
+        assert forgot == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 3
+        assert all[0].id == "s_0002"
+        assert all[1].id == "s_0003"
+        assert all[2].id == "s_0004"
+        assert maeum.memory.update_seed("/s", "s_0002", "work", "w", .Some(1))?
+        assert maeum.memory.load_all("/s")?[0].importance == 1
     }
 }

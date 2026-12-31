@@ -1,5 +1,9 @@
 namespace maeum.model
 
+pub const IMPORTANCE_MIN: u64 = 1
+pub const IMPORTANCE_MAX: u64 = 3
+pub const IMPORTANCE_DEFAULT: u64 = 2
+
 @derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
 
@@ -16,6 +20,7 @@ pub enum CandidateKind { Rule, Skill }
 pub struct SeedDraft {
     pub title: str,
     pub body: str,
+    pub importance: u64 = 2,
 }
 
 @derive(std.Eq, std.Show, std.Json)
@@ -43,6 +48,7 @@ pub struct SeedOp {
     pub title: str,
     pub body: str,
     pub reason: str,
+    pub importance: Option<u64> = .None,
 }
 
 @derive(std.Eq, std.Show)
