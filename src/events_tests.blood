@@ -1,0 +1,82 @@
+namespace soom.events
+
+test "short hash is 16 lowercase hex" {
+    let h = soom.hash.short_hash("a")
+    assert h.len() == 16
+    assert h == soom.hash.short_hash("a")
+    assert h != soom.hash.short_hash("b")
+    for i in 0..h.len() {
+        let b = h.byte(i)
+        assert (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+    }
+}
+
+test "ingest counts, CRLF and dedupe" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/events/in")?
+        std.sys.write_text("/s/events/in/a.jsonl", "{\"kind\":\"failure\",\"text\":\"skill not found\"}\r\n\n   \n{\"text\":\"no kind\"}\nnot json\n")?
+        let r = soom.events.ingest("/s", .None, 4, 100)?
+        assert r.added == 2
+        assert r.skipped == 0
+        assert r.invalid == 1
+        let r2 = soom.events.ingest("/s", .None, 4, 101)?
+        assert r2.added == 0
+        assert r2.skipped == 2
+        assert r2.invalid == 1
+        let evs = soom.events.load_all("/s")?
+        assert evs.len() == 2
+        assert evs[0].kind == "failure"
+        assert evs[0].text == "skill not found"
+        assert evs[0].cycle == 4
+        assert evs[0].id.starts_with("e_")
+        assert evs[0].id.len() == 18
+        assert evs[1].kind == "unknown"
+        assert evs[1].text == "no kind"
+        let raw = std.sys.Fs.read_text("/s/events.jsonl")?
+        assert raw.contains("\"cycle\":4")
+        assert raw.contains("\"ingested_at\":100")
+        assert !raw.contains("\"ingested_at\":101")
+    }
+}
+
+test "extra events file and recent" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/in")?
+        std.sys.write_text("/in/x.jsonl", "{\"kind\":\"task\",\"text\":\"one\"}\n{\"kind\":\"task\",\"text\":\"two\"}\n{\"kind\":\"task\",\"text\":\"three\"}\n")?
+        let r = soom.events.ingest("/s", .Some("/in/x.jsonl"), 1, 10)?
+        assert r.added == 3
+        let evs = soom.events.load_all("/s")?
+        assert evs.len() == 3
+        let last2 = soom.events.recent(evs, 2)
+        assert last2.len() == 2
+        assert last2[0].text == "two"
+        assert last2[1].text == "three"
+        let all5 = soom.events.recent(evs, 5)
+        assert all5.len() == 3
+    }
+}
+
+test "prune old cycles" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/in")?
+        std.sys.write_text("/in/c7.jsonl", "{\"text\":\"c7\"}\n")?
+        std.sys.write_text("/in/c8.jsonl", "{\"text\":\"c8\"}\n")?
+        std.sys.write_text("/in/c9.jsonl", "{\"text\":\"c9\"}\n")?
+        std.sys.write_text("/in/c10.jsonl", "{\"text\":\"c10\"}\n")?
+        let _a = soom.events.ingest("/s", .Some("/in/c7.jsonl"), 7, 1)?
+        let _b = soom.events.ingest("/s", .Some("/in/c8.jsonl"), 8, 2)?
+        let _c = soom.events.ingest("/s", .Some("/in/c9.jsonl"), 9, 3)?
+        let _d = soom.events.ingest("/s", .Some("/in/c10.jsonl"), 10, 4)?
+        assert soom.events.load_all("/s")?.len() == 4
+        let dropped = soom.events.prune("/s", 2, 10)?
+        assert dropped == 2
+        let evs = soom.events.load_all("/s")?
+        assert evs.len() == 2
+        assert evs[0].cycle == 9
+        assert evs[1].cycle == 10
+        // when max_cycle < retain, nothing is dropped
+        let none = soom.events.prune("/s", 50, 3)?
+        assert none == 0
+        assert soom.events.load_all("/s")?.len() == 2
+    }
+}

@@ -1,0 +1,15 @@
+namespace soom.hash
+
+/// First 16 lowercase hex chars of xxh64 over the UTF-8 bytes of `text`.
+pub fn short_hash(text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    let h = std.hash.xxh64(bytes, 0)
+    let be: Vec<u8> = Vec.new()
+    let i: u64 = 0
+    while i < 8 {
+        let shift = (7 - i) * 8
+        be.push(((h >> shift) & 255).to_u8())
+        i += 1
+    }
+    std.enc.hex_str(be)
+}
