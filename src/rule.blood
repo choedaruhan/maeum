@@ -131,6 +131,10 @@ pub fn remove_from_harness(harness: str, rule_file: str) -> bool needs { std.sys
     if next_opt is .None { return false }
     let next = next_opt ?? ""
     if next == cur { return true }
+    if next.len() == 0 {
+        std.sys.Fs.remove(path)?
+        return true
+    }
     std.sys.Fs.write_atomic(path, std.bytes.of_str(next))?
     true
 }
