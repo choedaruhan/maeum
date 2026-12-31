@@ -187,3 +187,27 @@ pub fn prune(state: str, retain_cycles: u64, max_cycle: u64) -> u64 needs { std.
     std.sys.Fs.write_atomic(events_path, std.bytes.of_str(out))?
     dropped
 }
+
+pub fn record(state: str, kind: str, text: str, cycle: u64, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let events_path = std.path.join(state, "events.jsonl")
+    let existing = std.sys.Fs.read_text(events_path) catch { _ => "" }
+    let id = "e_${maeum.hash.short_hash("${cycle}|${kind}|${text}")}"
+    for line in existing.lines() {
+        if line.contains("\"id\":\"${id}\"") { return false }
+    }
+    let stored = StoredEvent {
+        id,
+        ts: "".clone(),
+        kind: kind.clone(),
+        text: text.clone(),
+        data: std.json.Value.Null,
+        cycle,
+        ingested_at: now_ns,
+    }
+    let out_text = existing.clone()
+    out_text.push(std.json.encode<StoredEvent>(stored))
+    out_text.push("\n")
+    std.sys.Fs.make_dir_all(state)?
+    std.sys.Fs.write_atomic(events_path, std.bytes.of_str(out_text))?
+    true
+}

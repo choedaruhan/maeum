@@ -45,7 +45,7 @@
 1. **작업기억의 ‘방송’**: 지금 brief는 매 호흡 새로 만들어지지만, 주의 경쟁(어떤 씨앗이 무대에 오를지)이 단순 정렬이다. focus+열린 질문+최근 사건으로 recall한 씨앗을 함께 올리는 “주의 경쟁”을 강화.
 2. ~~정서·가치(受·想·行의 受)~~ (완료): 씨앗 `tone`(0 neutral·1 prefer·2 caution) 추가 — 같은 importance면 tone이 큰 씨앗이 먼저.
 3. ~~절차기억과 선언기억의 분리~~ (완료): 지시문·문서로 분리 — 씨앗=선언기억, 관리 블록·스킬=절차기억(검증된 `rule`/`skill` 후보로만).
-4. **예측오차의 환류**: `checks`의 지표 변화·검증 실패를 사건(events)으로 다시 흘려 다음 호흡이 느끼게.
+4. ~~예측오차의 환류~~ (완료): 체크로 거부된 후보는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낌.
 5. **메타인지 보정**: 씨앗의 확신도/검증 횟수와 실제 쓰임(hits)의 어긋남을 sleep에서 점검.
 6. **인지 주기(LIDA) 대응**: breathe = perceive→attend→broadcast(Thinker)→act→learn, sleep = consolidation. 어휘로 문서화.
 

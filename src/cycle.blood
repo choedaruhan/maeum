@@ -496,6 +496,12 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
     let sel = maeum.verify.select(state, p, rec.seq, cands)?
     let outcomes = sel.outcomes
     let accepted = sel.accepted
+    // Prediction error feeds back as events so the next breath can feel why a candidate failed.
+    for o in outcomes {
+        if o.status == "rejected" && is_check_error(o.reason) {
+            let _ = maeum.events.record(state, "prediction_error", "candidate ${o.id}: ${o.reason}", rec.seq, now)?
+        }
+    }
     let r = rec
     r.outcomes = outcomes
     for c in accepted {
@@ -655,6 +661,10 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
     r.updated_at = std.sys.Clock.now()
     save_record(state, r)?
     .Done { applied: 0, rejected: 0 }
+}
+
+priv fn is_check_error(reason: str) -> bool {
+    reason == "check_failed" || reason == "check_timeout" || reason == "metric_regressed" || reason == "baseline_invalid"
 }
 
 priv fn validate_seed_ops(seed_ops: Vec<maeum.model.SeedOp>, existing: Vec<maeum.memory.Seed>, p: maeum.policy.Policy) -> Option<str> {

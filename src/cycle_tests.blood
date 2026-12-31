@@ -214,6 +214,12 @@ test "breathe integration with failing check applies nothing" {
         let recs = maeum.cycle.load_records(state)?
         assert recs[0].outcomes[0].status == "rejected"
         assert recs[0].outcomes[0].reason == "baseline_invalid"
+        let evs = maeum.events.load_all(state)?
+        assert evs.len() == 1
+        assert evs[0].kind == "prediction_error"
+        assert evs[0].cycle == 1
+        assert evs[0].text.contains("c_1_1")
+        assert evs[0].text.contains("baseline_invalid")
     }
 }
 

@@ -113,6 +113,13 @@ Each check runs with the working copy in `$MAEUM_HARNESS` and as the working dir
 Checks run on isolated copies under `<state>/work/cycle-<n>/`; the real harness is only written
 after a candidate passes and is snapshotted into `versions/<seq>/`.
 
+## Prediction error
+
+When checks reject a candidate (`check_failed`, `check_timeout`, `metric_regressed`,
+`baseline_invalid`), maeum records a `prediction_error` event in `events.jsonl`
+(`"candidate <id>: <reason>"`, deduped per cycle/kind/text). The next breath sees it in `events`
+and in its attention query, so failures become feelings (苦) that shape the next reflection.
+
 ## Two memories (선언 vs 절차)
 
 - **Seeds are declarative memory**: what is true — principles, facts, pitfalls. Never store "always do X"

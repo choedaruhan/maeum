@@ -41,6 +41,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **배치 학습 `maeum learn --batch <dir> [--size N]`** — 디렉터리에서 아직 배우지 않은 자료를 `learn_max_files`/`learn_max_bytes` 안에서 골라 학습(`<state>/learn/ledger.jsonl`에 경로만 기록, 원문은 버림)
 - **기억(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
 - **꺼내 보기 `maeum recall "<질의>"`** / `maeum recall --id <id>` / `maeum seeds`
+- **예측오차 환류:** 체크로 거부된 후보(`check_failed`/`check_timeout`/`metric_regressed`/`baseline_invalid`)는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낀다 (`events.record`)
 - **주의 경쟁(작업기억의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
 - **분별(慧):** 씨앗마다 `importance`(1 note / 2 working / 3 core) — Thinker가 매기고 sleep에서 조정, 브리프 정렬·망각이 무게를 먼저 봄. `maeum learn --focus "<관심사>"`로 배우기 전에 무엇이 소중한지 묻고, 잡학은 버림

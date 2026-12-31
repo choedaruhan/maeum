@@ -80,3 +80,17 @@ test "prune old cycles" {
         assert maeum.events.load_all("/s")?.len() == 2
     }
 }
+
+test "record appends deduped events" {
+    provide { std.sys.MemFs } {
+        assert maeum.events.record("/s", "prediction_error", "candidate c_1_1: check_failed", 1, 5)?
+        assert !maeum.events.record("/s", "prediction_error", "candidate c_1_1: check_failed", 1, 6)?
+        assert maeum.events.record("/s", "prediction_error", "candidate c_1_1: check_failed", 2, 7)?
+        let evs = maeum.events.load_all("/s")?
+        assert evs.len() == 2
+        assert evs[0].kind == "prediction_error"
+        assert evs[0].cycle == 1
+        assert evs[0].text == "candidate c_1_1: check_failed"
+        assert evs[1].cycle == 2
+    }
+}
