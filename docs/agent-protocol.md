@@ -1,5 +1,9 @@
 # maeum agent protocol
 
+State lives in `~/.maeum` by default (override with `MAEUM_STATE`), independent of the harness
+directory recorded in `policy.json`; pick the harness at init (`maeum init --harness <dir>`,
+default `~/.config/opencode`).
+
 `maeum` is a mind that learns from study material, keeps its own written memory (seeds), and
 upgrades its harness. Its body (state, quarantine, checks, versions) lives in Blood; its thoughts
 come from an outside agent through the **AgentInbox** file protocol.

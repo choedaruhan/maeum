@@ -80,7 +80,7 @@
 - 대상 하네스와 상태의 결정 규칙:
   - `maeum init --harness <dir>`이 하네스를 정하고 `policy.json`에 **절대 경로**로 기록한다(기본값 `$HOME/.config/opencode`).
   - 이후 명령에서 하네스는 `policy.harness`가 기준이다. `--harness`를 다시 주면 기록과 같을 때만 허용하고, 다르면 사용법 오류(exit 2)로 거부한다.
-  - 상태 디렉터리는 환경변수 `MAEUM_STATE`가 있으면 그곳, 없으면 `<harness>/.maeum/`. 사람이 읽는 파일만 둔다.
+  - 상태 디렉터리는 환경변수 `MAEUM_STATE`가 있으면 그곳, 없으면 `~/.maeum/`. 사람이 읽는 파일만 둔다. (하네스와 분리)
 - 별자리와는 독립. (별자리 로그를 관찰 소스로 읽는 건 후속)
 
 ### 7.2 상태 레이아웃
@@ -349,7 +349,7 @@ maeum sleep
   rule 줄 수는 변경 후 블록 전체 줄 수. 초과 후보만 거부하고 다음 후보 계속.
 - **체크 판정**: 베이스라인 비정상이면 그 체크는 `invalid_check` → 모든 후보 거부. metric 체크는 각자 자기 베이스라인과 비교.
 - **경로 우선순위**: 하네스는 `policy.harness`(init이 절대 경로로 기록)가 기준.
-  이후 `--harness`는 기록과 같을 때만 허용. 상태는 `MAEUM_STATE` 또는 `<harness>/.maeum`.
+  이후 `--harness`는 기록과 같을 때만 허용. 상태는 `MAEUM_STATE` 또는 `~/.maeum`.
 
 ## 9. 빌더에게 남기는 것
 

@@ -16,13 +16,13 @@ test "init creates state and status reports it" {
         let rc = maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec())
         assert rc == 0
         let o1 = std.sys.Stdio.Capture.stdout_text()?
-        assert o1.contains("/h/.maeum")
-        let pv = std.sys.Fs.read_text("/h/.maeum/policy.json")?
+        assert o1.contains("/home/.maeum")
+        let pv = std.sys.Fs.read_text("/home/.maeum/policy.json")?
         assert pv.contains("\"harness\":\"/h\"")
-        let ledger = std.sys.Fs.read_text("/h/.maeum/versions/ledger.json")?
+        let ledger = std.sys.Fs.read_text("/home/.maeum/versions/ledger.json")?
         assert ledger.contains("\"current\":0")
 
-        set_env("/home", "/h/.maeum")
+        set_env("/home", "")
         std.sys.Stdio.Capture.clear_stdout()
         let rc2 = maeum.cli.run(["maeum", "status"].to_vec())
         assert rc2 == 0
@@ -54,7 +54,7 @@ test "custom harness is reachable with --harness and no MAEUM_STATE" {
         assert maeum.cli.run(["maeum", "status", "--harness", "/h"].to_vec()) == 0
         std.sys.Stdio.Capture.clear_stdout()
         assert maeum.cli.run(["maeum", "breathe", "--harness", "/h"].to_vec()) == 0
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("/h/.maeum/inbox/response-1.json")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("/home/.maeum/inbox/response-1.json")
     }
 }
 

@@ -2,7 +2,7 @@
 
 > 스스로 배우고 기억하며 하네스를 키워가는 마음. "옳음은 각자가 판단한다."
 
-maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/opencode`)의 관리 블록
+maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/opencode`, 다른 하네스는 `maeum init --harness <dir>`)의 관리 블록
 (`AGENTS.md`의 `<!-- maeum:begin -->` ~ `<!-- maeum:end -->`)과 `skills/maeum/<id>/SKILL.md`를
 관찰·고민·변경 후보·검증·반영·되돌리기 한다.
 
@@ -15,7 +15,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **꺼내 보기 `maeum recall "<질의>"`** / `maeum recall --id <id>` / `maeum seeds`
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=기억(씨앗 저장소)
 
-- 상태: `<state>/` (기본 `<harness>/.maeum`, `MAEUM_STATE`로 지정). 전부 사람이 읽는 JSON/JSONL.
+- 상태: `<state>/` — 마음의 집은 하네스와 별개로 **기본 `~/.maeum`** (`MAEUM_STATE`로 지정). 전부 사람이 읽는 JSON/JSONL.
 - 생각은 밖의 에이전트가 한다: `inbox/brief-<n>.json` → `inbox/response-<n>.json`
   (자세한 규약은 [docs/agent-protocol.md](docs/agent-protocol.md)).
 - 검증을 통과한 후보만 반영되고, 반영된 것은 모두 `maeum revert`로 되돌릴 수 있다.
