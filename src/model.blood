@@ -7,10 +7,16 @@ pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
 pub enum EntryStatus { Open, Answered, Dropped }
 
 @derive(std.Eq, std.Copy, std.Show)
-pub enum CycleKind { Breathe, Sleep }
+pub enum CycleKind { Breathe, Sleep, Learn }
 
 @derive(std.Eq, std.Copy, std.Show)
 pub enum CandidateKind { Rule, Skill }
+
+@derive(std.Eq, std.Show)
+pub struct SeedDraft {
+    pub title: str,
+    pub body: str,
+}
 
 @derive(std.Eq, std.Show, std.Json)
 pub struct JournalEntry {
@@ -74,12 +80,14 @@ pub fn cycle_kind_str(k: CycleKind) -> str {
     match k {
         .Breathe => "breathe",
         .Sleep => "sleep",
+        .Learn => "learn",
     }
 }
 
 pub fn parse_cycle_kind(s: str) -> Option<CycleKind> {
     if s == "breathe" { .Some(.Breathe) }
     else if s == "sleep" { .Some(.Sleep) }
+    else if s == "learn" { .Some(.Learn) }
     else { .None }
 }
 

@@ -26,6 +26,11 @@ pub struct Policy {
     pub checks: Vec<CheckSpec>,
     pub question_max_age_days: u64,
     pub retain_cycles: u64,
+    pub memory_max_seeds: u64,
+    pub memory_max_body_bytes: u64,
+    pub learn_max_files: u64,
+    pub learn_max_bytes: u64,
+    pub recall_default_limit: u64,
 }
 
 pub fn default_policy(harness_abs: str) -> Policy {
@@ -42,6 +47,11 @@ pub fn default_policy(harness_abs: str) -> Policy {
         checks: Vec.new(),
         question_max_age_days: 14,
         retain_cycles: 50,
+        memory_max_seeds: 200,
+        memory_max_body_bytes: 4096,
+        learn_max_files: 20,
+        learn_max_bytes: 65536,
+        recall_default_limit: 5,
     }
 }
 
@@ -176,6 +186,16 @@ pub fn parse_policy(text: str) -> Option<Policy> {
     if !(age is .Null) { p.question_max_age_days = as_u64(age) ?? return .None }
     let retain = jfield(v, "retain_cycles")
     if !(retain is .Null) { p.retain_cycles = as_u64(retain) ?? return .None }
+    let mm = jfield(v, "memory_max_seeds")
+    if !(mm is .Null) { p.memory_max_seeds = as_u64(mm) ?? return .None }
+    let mb = jfield(v, "memory_max_body_bytes")
+    if !(mb is .Null) { p.memory_max_body_bytes = as_u64(mb) ?? return .None }
+    let lf = jfield(v, "learn_max_files")
+    if !(lf is .Null) { p.learn_max_files = as_u64(lf) ?? return .None }
+    let lb = jfield(v, "learn_max_bytes")
+    if !(lb is .Null) { p.learn_max_bytes = as_u64(lb) ?? return .None }
+    let rl = jfield(v, "recall_default_limit")
+    if !(rl is .Null) { p.recall_default_limit = as_u64(rl) ?? return .None }
 
     .Some(p)
 }
@@ -210,6 +230,11 @@ priv struct EncPolicy {
     checks: Vec<EncCheck>,
     question_max_age_days: u64,
     retain_cycles: u64,
+    memory_max_seeds: u64,
+    memory_max_body_bytes: u64,
+    learn_max_files: u64,
+    learn_max_bytes: u64,
+    recall_default_limit: u64,
 }
 
 pub fn encode_policy(p: Policy) -> str {
@@ -237,6 +262,11 @@ pub fn encode_policy(p: Policy) -> str {
         checks,
         question_max_age_days: p.question_max_age_days,
         retain_cycles: p.retain_cycles,
+        memory_max_seeds: p.memory_max_seeds,
+        memory_max_body_bytes: p.memory_max_body_bytes,
+        learn_max_files: p.learn_max_files,
+        learn_max_bytes: p.learn_max_bytes,
+        recall_default_limit: p.recall_default_limit,
     }
     let out = std.json.encode<EncPolicy>(e)
     out.push("\n")

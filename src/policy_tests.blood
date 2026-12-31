@@ -87,3 +87,28 @@ test "policy roundtrip on memfs" {
         assert maeum.policy.load_policy("/missing").is_none()
     }
 }
+
+test "v1 policy defaults and partial parse" {
+    let p = maeum.policy.default_policy("/h")
+    assert p.memory_max_seeds == 200
+    assert p.memory_max_body_bytes == 4096
+    assert p.learn_max_files == 20
+    assert p.learn_max_bytes == 65536
+    assert p.recall_default_limit == 5
+    let parsed = maeum.policy.parse_policy(r#"{"memory_max_seeds":7,"recall_default_limit":2}"#)
+    assert parsed.is_some()
+    let q = parsed ?? maeum.policy.default_policy("x")
+    assert q.memory_max_seeds == 7
+    assert q.recall_default_limit == 2
+    assert q.memory_max_body_bytes == 4096
+    assert q.learn_max_files == 20
+    assert q.learn_max_bytes == 65536
+}
+
+test "learn cycle kind and seed draft" {
+    assert maeum.model.parse_cycle_kind("learn") == .Some(.Learn)
+    assert maeum.model.cycle_kind_str(.Learn) == "learn"
+    let d = maeum.model.SeedDraft { title: "t".clone(), body: "b".clone() }
+    assert d.title == "t"
+    assert d.body == "b"
+}
