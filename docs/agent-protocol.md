@@ -1,7 +1,12 @@
 # maeum agent protocol
 
-`maeum` is an organism-like harness upgrader. Its body (state, quarantine, checks, versions)
-lives in Blood; its thoughts come from an outside agent through the **AgentInbox** file protocol.
+`maeum` is a mind that learns from study material, keeps its own written memory (seeds), and
+upgrades its harness. Its body (state, quarantine, checks, versions) lives in Blood; its thoughts
+come from an outside agent through the **AgentInbox** file protocol.
+
+Skills and documents are **study material, not loadable libraries**: `maeum learn` reads them once,
+the Thinker distils them into the mind's own seeds, and the source is not kept or consulted again.
+What maeum recalls later is always what it wrote itself.
 
 ## One breath
 
@@ -39,6 +44,9 @@ half-applied to the harness.
       "target": "AGENTS.md#maeum",
       "content": "..."
     }
+  ],
+  "seeds": [
+    {"title": "...", "body": "..."}
   ]
 }
 ```
@@ -49,8 +57,13 @@ half-applied to the harness.
 - Candidates may be omitted. `kind: "rule"` targets the managed block in `AGENTS.md`
   (`AGENTS.md#maeum`); `content` is the **whole new block body**. `kind: "skill"` targets
   `skills/maeum/<id>/SKILL.md` where `<id>` equals the candidate `id`.
-- `mode: "sleep"` responses must have an empty `candidates` array.
+- `mode: "sleep"` and `mode: "learn"` responses must have an empty `candidates` array
+  (`SleepHasCandidates` / `CandidatesNotAllowed`).
 - Candidate ids must match `[a-z0-9][a-z0-9_-]{0,47}`.
+- `seeds` is optional in every mode: durable lessons written in maeum's own words. Each seed
+  needs a non-empty `title` and `body`; `body` must be at most `memory_max_body_bytes`. A bad
+  seed rejects the whole response (`bad_seed` / `seed_too_large`). Stored seeds get an id
+  `s_0001`, `s_0002`, ... and `source` equal to the cycle's mode (`breathe` | `sleep` | `learn`).
 
 ## Policy and checks
 
@@ -65,7 +78,12 @@ half-applied to the harness.
     { "name": "byeol-eval", "cmd": ["byeol", "eval", "--set", "heldout-en"], "metric_json": "score", "must_not_regress": true, "timeout_ms": 120000 }
   ],
   "question_max_age_days": 14,
-  "retain_cycles": 50
+  "retain_cycles": 50,
+  "memory_max_seeds": 200,
+  "memory_max_body_bytes": 4096,
+  "learn_max_files": 20,
+  "learn_max_bytes": 65536,
+  "recall_default_limit": 5
 }
 ```
 
@@ -80,6 +98,47 @@ Each check runs with the working copy in `$MAEUM_HARNESS` and as the working dir
 
 Checks run on isolated copies under `<state>/work/cycle-<n>/`; the real harness is only written
 after a candidate passes and is snapshotted into `versions/<seq>/`.
+
+## Learning: `maeum learn <path>...`
+
+1. Pass one or more files or directories (`*.md`, recursive to depth 6, hidden dirs and
+   `node_modules` skipped). They must fit `learn_max_files` files and `learn_max_bytes` bytes;
+   otherwise the command fails before creating a cycle (exit 1).
+2. maeum writes `inbox/brief-<n>.json` with `mode: "learn"`, the `materials` (path, name, content),
+   the existing `seeds` (top 10 by hits/recency, bodies capped at 500 bytes) and `events: []`.
+   Learn does not observe or consume work events.
+3. Write `inbox/response-<n>.json` with `"mode": "learn"`, optional `journal` ops, `seeds` written
+   in your own words (do not copy the source, do not duplicate existing seeds), and an empty
+   `candidates` array.
+4. Run `maeum learn` again (no paths) to resume the pending learn cycle. It stores the seeds,
+   prints `learn done: stored N, forgotten M`, and deletes the learn brief so the source material
+   is not kept in the state directory.
+   - While a learn cycle is pending, `maeum learn` with no paths resumes it; passing paths while
+     pending is a usage error (exit 2). With no pending cycle, paths are required (exit 2).
+
+## Memory: seeds
+
+`<state>/memory/seeds/<id>.json` holds one seed:
+
+```json
+{"id":"s_0001","title":"...","body":"...","created_at":0,"source":"learn","hits":0,"last_recalled_at":null}
+```
+
+- `maeum recall "<query>" [--limit N]` searches maeum's own seeds only (substring match,
+  lowercased tokens: title hit +2, body hit +1), returns up to N (default
+  `recall_default_limit` = 5) best matches, and bumps `hits` / `last_recalled_at`.
+- `maeum recall --id s_0001` prints one seed and bumps it.
+- `maeum seeds [--json]` lists all seeds.
+- When seeds exceed `memory_max_seeds`, `forget_excess` forgets the least valuable seeds first
+  (lowest hits, oldest recall, oldest creation, smallest id) and appends `{"id","title","at"}` to
+  `<state>/memory/forgotten.jsonl`. Seeds stored in the same response are protected while other
+  seeds remain. Ids are never reused, including forgotten ones.
+- Briefs carry `seeds`: the top 10 by hits, then recall recency, then creation recency, with
+  bodies cut at 500 bytes on a UTF-8 boundary.
+
+The eight-consciousness map used as design vocabulary: five senses = observation events,
+sixth consciousness = Thinker (reasoning), seventh = self-model (own harness/journal/versions/
+seeds), eighth = storehouse memory (seeds).
 
 ## Journal and revert
 
