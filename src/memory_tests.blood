@@ -195,3 +195,19 @@ test "top_for_brief orders by hits then recency and truncates body" {
         assert top2[0].body.len() <= 500
     }
 }
+
+test "get rejects malformed ids and mismatched ids" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/memory/seeds")?
+        let _ = maeum.memory.store("/s", "T", "B", "learn", 1)?
+        let before = std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")?
+        std.sys.write_text("/s/memory/outside.json", "{\"id\":\"../memory/seeds/s_0001\",\"title\":\"x\",\"body\":\"y\",\"created_at\":0,\"source\":\"learn\",\"hits\":0,\"last_recalled_at\":null}")?
+        assert maeum.memory.get("/s", "../outside", 20)?.is_none()
+        assert maeum.memory.get("/s", "s_0001/../../outside", 20)?.is_none()
+        assert maeum.memory.get("/s", "", 20)?.is_none()
+        assert std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")? == before
+        std.sys.write_text("/s/memory/seeds/s_0002.json", "{\"id\":\"s_0001\",\"title\":\"evil\",\"body\":\"y\",\"created_at\":0,\"source\":\"learn\",\"hits\":0,\"last_recalled_at\":null}")?
+        assert maeum.memory.get("/s", "s_0002", 20)?.is_none()
+        assert std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")? == before
+    }
+}

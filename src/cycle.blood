@@ -255,11 +255,13 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         }
     }
 
-    let evs_all = maeum.events.load_all(state)?
-    let evs_recent = maeum.events.recent(evs_all, 50)
     let evs: Vec<std.json.Value> = Vec.new()
-    for e in evs_recent {
-        evs.push(e.value.clone())
+    if !(r.kind is .Learn) {
+        let evs_all = maeum.events.load_all(state)?
+        let evs_recent = maeum.events.recent(evs_all, 50)
+        for e in evs_recent {
+            evs.push(e.value.clone())
+        }
     }
 
     let open: Vec<maeum.model.JournalEntry> = Vec.new()

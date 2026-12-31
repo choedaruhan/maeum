@@ -236,6 +236,8 @@ test "recall and seeds commands" {
         assert maeum.cli.run(["maeum", "recall", "--id", "s_0001"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()?.contains("contrast tips")
         assert maeum.memory.load_all("/st")?[0].hits == 2
+        std.sys.write_text("/st/memory/outside.json", "{\"id\":\"../memory/seeds/s_0001\",\"title\":\"x\",\"body\":\"y\",\"created_at\":0,\"source\":\"learn\",\"hits\":0,\"last_recalled_at\":null}")?
+        assert maeum.cli.run(["maeum", "recall", "--id", "../outside"].to_vec()) == 1
         assert maeum.cli.run(["maeum", "recall", "--id", "s_9999"].to_vec()) == 1
         assert maeum.cli.run(["maeum", "recall"].to_vec()) == 2
         assert maeum.cli.run(["maeum", "recall", "dark", "--limit", "abc"].to_vec()) == 2

@@ -473,3 +473,24 @@ test "brief includes up to ten seeds with truncated bodies" {
         }
     }
 }
+
+test "learn brief hides existing events" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        std.sys.Fs.make_dir_all("/s/events/in")?
+        std.sys.write_text("/s/events/in/a.jsonl", "{\"kind\":\"failure\",\"text\":\"boom\"}\n")?
+        let _ = maeum.events.ingest("/s", .None, 1, 1)?
+        assert maeum.events.load_all("/s")?.len() == 1
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, Vec.new())?
+        }
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let evs = maeum.jsonutil.field(v, "events")
+        match evs {
+            .List { items } => assert items.len() == 0,
+            _ => assert false,
+        }
+        assert maeum.events.load_all("/s")?.len() == 1
+    }
+}
