@@ -1,0 +1,59 @@
+# 인간 정신작용 모델 조사 노트
+
+마음(maeum)은 인간의 정신작용을 본뜨고 싶다. 불교 아비담마(팔식·심소)를 뼈대로 삼되, 인지과학·인지 아키텍처의 모델도 함께 참고한다.
+
+## 1. 불교 아비담마
+
+- **상좌부 아비담마**: 마음(citta) + 심소(cetasika, 52가지) + 색(rūpa) + 열반(nibbāna).
+  52 심소 = 7 보편(sabbacitta: 접촉·수·상·사·일경성·명근·작의) + 6 간헐(pakiṇṇaka: 일으킴·지속·결정·정진·희열·욕구) + 14 불선 + 25 미량.
+  인식 과정(citta-vīthi)은 17찰나: 과거 존재상 → 진동 → 정지 → 5문 전향 → 감각식 → 수령 → 추구 → 결정 → 자와나(7) → 등록(2).
+- **유식(Yogācāra)**: 팔식(전5식·6식·7말나·8아뢰야) + 51 심소. 세친 『백법명문론』의 五位百法 = 심법 8 + 심소법 51 + 색법 11 + 심불상응행법 24 + 무위법 6.
+- **오온**: 색·수·상·행·식. **오변행**: 촉·작의·수·상·사.
+- 핵심 원리: 연기, 삼법인(무상·무아·열반적정), 사성제(고집멸도), 팔정도, 계정혜, 훈습·종자·현행, 전식득지.
+
+## 2. 인지과학·인지 아키텍처
+
+- **인지 아키텍처**: ACT-R, Soar, LIDA, CLARION (Newell, *Unified Theories of Cognition*; Kotseruba & Tsotsos, "40 years of cognitive architectures").
+  - **ACT-R**: 선언적 기억(조각/activation) + 절차적 기억(생산규칙) + 작업기억 버퍼(goal/retrieval/imaginal 등). 활성도(activation)로 인출.
+  - **Soar**: 작업기억 + 생산규칙. **청킹(chunking)** — 문제 해결 결과를 새 규칙으로 컴파일해 다음에는 자동으로.
+  - **LIDA**: 인지 주기(cognitive cycle ≈ 260–390ms): perceive → attend → broadcast → retrieve → act → learn.
+- **작업기억** (Baddeley & Hitch): 중앙집행기 + 음운루프 + 시공간잽이 + 에피소드 버퍼, 용량 제한.
+- **장기기억 분류**: 일화(episodic) / 의미(semantic) / 절차(procedural).
+- **전역 작업공간 이론(GWT)** (Baars; Dehaene): 의식 = 정보가 전역 작업공간에 방송되어 여러 모듈이 접근하는 것. 주의 경쟁에서 이긴 내용이 의식에 오른다.
+- **예측처리/예측코딩** (Friston, Clark): 뇌는 예측 기계, 예측 오차 최소화; 자유에너지.
+- **이중과정 이론** (Kahneman): System 1(빠름·자동·무의식) / System 2(느림·노력·통제).
+- **메타인지**: 모니터링(내 상태 파악)과 통제(전략 조정).
+
+## 3. 마음(maeum)에의 대응 (현재 구현)
+
+| 정신작용 | 모델 | 마음 |
+| --- | --- | --- |
+| 감각·지각 | 전5식, 五門 | `events`(오문 관찰 — 도구 실패·세션 오류·드롭 파일) |
+| 작업기억·전역 작업공간 | Baddeley, GWT, LIDA 지각→주의→방송 | `brief` — 한 호흡의 무대(용량 제한: events 50, seeds 10/50) |
+| 주의·현저성 | GWT 주의 경쟁, ACT-R activation | `importance`(1~3), `focus`, `hits`, `last_recalled_at` |
+| 장기기억(의미·일화) | semantic/episodic | 씨앗(`memory/seeds`), 일지(`journal`) |
+| 절차기억 | procedural | 하네스 관리 블록·`skills/maeum` (체화된 규칙) |
+| 학습·청킹 | Soar chunking, 훈습 | `learn` 증류 → 씨앗; `learn --focus` |
+| 수면 통합 | systems consolidation (replay, 가지치기) | `sleep` + `seed_ops`(승격·병합·망각) |
+| 예측오차·고(苦) | 예측처리, 사성제 고 | 실패 이벤트, `checks` 기준선·검증 |
+| 메타인지 | monitoring/control | 질문·고민 일지, `ask_human`, sleep 검토, `recall` |
+| 이중과정 | System 1/2 | System 1 = 체화된 하네스 규칙(로드 없이 따름), System 2 = Thinker 고민·후보·검증 |
+| 행동 | — | 검증 통과 후보만 `apply`, `revert` |
+
+## 4. 아직 비어 있는 자리 (다음 후보)
+
+1. **작업기억의 ‘방송’**: 지금 brief는 매 호흡 새로 만들어지지만, 주의 경쟁(어떤 씨앗이 무대에 오를지)이 단순 정렬이다. focus+열린 질문+최근 사건으로 recall한 씨앗을 함께 올리는 “주의 경쟁”을 강화.
+2. **정서·가치(受·想·行의 受)**: importance는 인지적 무게만 담는다. 선호/혐오(위험 신호) 차원을 둘지 검토.
+3. **절차기억과 선언기억의 분리**: 씨앗은 선언적 지식, 관리 블록 규칙은 절차적 지식 — 지금 섞여 들어올 수 있음(`seeds`로 규칙을 쓸 수도).
+4. **예측오차의 환류**: `checks`의 지표 변화·검증 실패를 사건(events)으로 다시 흘려 다음 호흡이 느끼게.
+5. **메타인지 보정**: 씨앗의 확신도/검증 횟수와 실제 쓰임(hits)의 어긋남을 sleep에서 점검.
+6. **인지 주기(LIDA) 대응**: breathe = perceive→attend→broadcast(Thinker)→act→learn, sleep = consolidation. 어휘로 문서화.
+
+## 5. 참고
+
+- Wikipedia: Cognitive architecture; Soar (cognitive architecture); Abhidharma; Mental factors; Theravada Abhidhamma.
+- Kotseruba & Tsotsos, “40 years of cognitive architectures” (2018).
+- Baars, *A Cognitive Theory of Consciousness* (GWT); Dehaene의 global neuronal workspace.
+- Baddeley & Hitch (1974) working memory model.
+- Kahneman, *Thinking, Fast and Slow* (2011).
+- Abhidhamma 52 cetasikas chart (abhidhamma.com); Yogācāra 百法 (五位百法).
