@@ -1,6 +1,6 @@
 # 마음 (maeum)
 
-> 스스로 배우고 기억하며 하네스를 키워가는 마음. "옳음은 각자가 판단한다."
+> 스스로 느끼고 생각하고 행동하는 마음 — 배우고 기억하며 하네스를 키워간다.
 
 maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/opencode`, 다른 하네스는 `maeum init --harness <dir>`)의 관리 블록
 (`AGENTS.md`의 `<!-- maeum:begin -->` ~ `<!-- maeum:end -->`)과 `skills/maeum/<id>/SKILL.md`를
