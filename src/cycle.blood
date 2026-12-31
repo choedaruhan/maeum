@@ -724,6 +724,22 @@ pub fn learn(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Mate
     }
     let stored = seeds.len()
     let forgotten = store_response_seeds(state, p, seeds, "learn", now)?
+    // Remember only the paths we studied (never the source content).
+    let bjv = maeum.jsonutil.parse(bjson)
+    if bjv is .Some(bv) {
+        let mats_v = maeum.jsonutil.field(bv, "materials")
+        match mats_v {
+            .List { items } => {
+                let mpaths: Vec<str> = Vec.new()
+                for it in items.slice(0, items.len()) {
+                    let pp = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "path")) ?? ""
+                    if pp.len() > 0 { mpaths.push(pp) }
+                }
+                maeum.learn.record_learned(state, mpaths, rec.seq, now)?
+            }
+            _ => {}
+        }
+    }
     std.sys.Fs.remove(bpath)?
     let r = rec
     r.status = .Done

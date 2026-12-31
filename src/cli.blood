@@ -437,12 +437,24 @@ priv fn finish_learn(move res: Result<maeum.cycle.Outcome, std.sys.IoError>) -> 
 
 priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, maeum.thinker.Thinker } {
     let paths: Vec<str> = Vec.new()
+    let batch_dir: Option<str> = .None
+    let size_opt: Option<u64> = .None
     let i: u64 = 2
     while i < args.len() {
         let a = args[i]
         if a == "--harness" {
             if i + 1 >= args.len() { return usage("--harness needs a value") }
             if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a == "--batch" {
+            if i + 1 >= args.len() { return usage("--batch needs a value") }
+            batch_dir = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--size" {
+            if i + 1 >= args.len() { return usage("--size needs a value") }
+            let parsed: Option<u64> = try std.num.parse_u64(args[i + 1])
+            if parsed is .None { return usage("--size expects a number") }
+            size_opt = parsed
             i += 2
         } else if a.starts_with("--") {
             return usage("unknown argument: ${a}")
@@ -453,9 +465,30 @@ priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     }
     let pending = maeum.cycle.has_pending(state, .Learn)
     if pending {
-        if paths.len() > 0 { return usage("learn cycle pending; run `maeum learn` to resume") }
+        if paths.len() > 0 || (batch_dir is .Some(_)) { return usage("learn cycle pending; run `maeum learn` to resume") }
         let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, Vec.new())
         return finish_learn(move res)
+    }
+    if batch_dir is .Some(bd) {
+        if paths.len() > 0 { return usage("use either --batch or explicit paths") }
+        let size = size_opt ?? p.learn_max_files
+        let learned = maeum.learn.learned_paths(state)
+        let mats = maeum.learn.collect_batch(bd, size, p.learn_max_bytes, learned)
+        return match mats {
+            .Err(msg) => {
+                if msg == "no new materials" {
+                    out("nothing new to learn\n")
+                    0
+                } else {
+                    err("maeum: ${msg}")
+                    1
+                }
+            }
+            .Ok(m) => {
+                let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, m)
+                finish_learn(move res)
+            }
+        }
     }
     if paths.len() == 0 { return usage("learn needs at least one path") }
     let mats = maeum.learn.collect(paths, p.learn_max_files, p.learn_max_bytes)

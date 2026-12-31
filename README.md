@@ -37,6 +37,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 일반화된 경험은 하네스의 관리 블록에 체화된다.
 
 - **학습 `maeum learn <path>...`** → 브리프의 `materials` → 응답의 `seeds` → 기억에 저장(완료 후 학습 브리프 삭제)
+- **배치 학습 `maeum learn --batch <dir> [--size N]`** — 디렉터리에서 아직 배우지 않은 자료를 `learn_max_files`/`learn_max_bytes` 안에서 골라 학습(`<state>/learn/ledger.jsonl`에 경로만 기록, 원문은 버림)
 - **기억(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
 - **꺼내 보기 `maeum recall "<질의>"`** / `maeum recall --id <id>` / `maeum seeds`
 - **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`)
@@ -68,6 +69,7 @@ maeum journal answer <id> <text>
 maeum revert [--to SEQ]
 maeum sleep
 maeum learn <path>...
+maeum learn --batch <dir> [--size N]
 maeum learn
 maeum recall "<query>" [--limit N]
 maeum recall --id <id>

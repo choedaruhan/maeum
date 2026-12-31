@@ -565,3 +565,21 @@ test "sleep rejects bad seed ops without partial changes" {
         assert maeum.memory.load_all("/s")?[0].body == "b1"
     }
 }
+
+test "learn done records material paths in ledger" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let mats: Vec<maeum.learn.Material> = [maeum.learn.Material { path: "/m/book.md".clone(), name: "book.md".clone(), content: "BOOK".clone() }].to_vec()
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.learn("/s", p, mats)?
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"B"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            assert o == .Learned { stored: 1, forgotten: 0 }
+        }
+        let lp = maeum.learn.learned_paths("/s")
+        assert lp.len() == 1
+        assert lp[0] == "/m/book.md"
+    }
+}

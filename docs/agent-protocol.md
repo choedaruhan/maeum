@@ -121,8 +121,12 @@ after a candidate passes and is snapshotted into `versions/<seq>/`.
    in your own words (do not copy the source, do not duplicate existing seeds), and an empty
    `candidates` array.
 4. Run `maeum learn` again (no paths) to resume the pending learn cycle. It stores the seeds,
-   prints `learn done: stored N, forgotten M`, and deletes the learn brief so the source material
-   is not kept in the state directory.
+   records the material paths in `<state>/learn/ledger.jsonl` (paths only, never content), prints
+   `learn done: stored N, forgotten M`, and deletes the learn brief so the source material is not
+   kept in the state directory.
+   - `maeum learn --batch <dir> [--size N]` picks up to N (default `learn_max_files`) not-yet-learned
+     `.md` files from `<dir>` (within `learn_max_bytes`) for the next batch; when everything under
+     `<dir>` has been learned it prints `nothing new to learn`.
    - While a learn cycle is pending, `maeum learn` with no paths resumes it; passing paths while
      pending is a usage error (exit 2). With no pending cycle, paths are required (exit 2).
 

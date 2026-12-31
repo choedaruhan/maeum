@@ -256,3 +256,56 @@ test "recall and seeds commands" {
         }
     }
 }
+
+test "learn batch helper walks unlearned files" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        set_env("/home", "/st")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+            std.sys.Fs.make_dir_all("/d")?
+            std.sys.write_text("/d/a.md", "AAAA")?
+            std.sys.write_text("/d/b.md", "BBBB")?
+            assert maeum.cli.run(["maeum", "learn", "--batch", "/d", "--size", "1"].to_vec()) == 0
+            assert maeum.cli.run(["maeum", "learn", "--batch", "/d"].to_vec()) == 2
+            let brief = std.sys.Fs.read_text("/st/inbox/brief-1.json")?
+            let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+            let mv = maeum.jsonutil.field(v, "materials")
+            match mv {
+                .List { items } => {
+                    assert items.len() == 1
+                    let m0 = std.json.Value.at(mv, 0)?
+                    assert (maeum.jsonutil.as_str(maeum.jsonutil.field(m0, "path")) ?? "") == "/d/a.md"
+                }
+                _ => assert false,
+            }
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"B"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            assert maeum.cli.run(["maeum", "learn"].to_vec()) == 0
+        }
+        let lp = maeum.learn.learned_paths("/st")
+        assert lp.len() == 1
+        assert lp[0] == "/d/a.md"
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            assert maeum.cli.run(["maeum", "learn", "--batch", "/d", "--size", "1"].to_vec()) == 0
+            let brief = std.sys.Fs.read_text("/st/inbox/brief-2.json")?
+            let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+            let m0 = std.json.Value.at(maeum.jsonutil.field(v, "materials"), 0)?
+            assert (maeum.jsonutil.as_str(maeum.jsonutil.field(m0, "path")) ?? "") == "/d/b.md"
+        }
+    }
+}
+
+test "learn batch with nothing new reports and succeeds" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.write_text("/d/a.md", "AAAA")?
+        maeum.learn.record_learned("/st", ["/d/a.md".clone()].to_vec(), 0, 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "learn", "--batch", "/d"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("nothing new to learn")
+        assert maeum.cli.run(["maeum", "learn", "--batch", "/d", "--size", "abc"].to_vec()) == 2
+    }
+}

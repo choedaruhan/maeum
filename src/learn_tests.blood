@@ -81,3 +81,49 @@ test "collect enforces budgets and missing paths" {
         assert ms.contains("path not found")
     }
 }
+
+test "learned ledger records and reads paths" {
+    provide { std.sys.MemFs } {
+        assert maeum.learn.learned_paths("/s").len() == 0
+        maeum.learn.record_learned("/s", ["/d/a.md".clone(), "/d/b.md".clone()].to_vec(), 3, 100)?
+        let lp = maeum.learn.learned_paths("/s")
+        assert lp.len() == 2
+        assert lp[0] == "/d/a.md"
+        assert lp[1] == "/d/b.md"
+        let raw = std.sys.Fs.read_text("/s/learn/ledger.jsonl")?
+        assert raw.contains("\"cycle\":3")
+    }
+}
+
+test "collect_batch picks unlearned files within budget" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.write_text("/d/a.md", "aaaaa")?
+        std.sys.write_text("/d/b.md", "bbbbb")?
+        std.sys.write_text("/d/c.md", "ccccc")?
+        let learned: Vec<str> = ["/d/a.md".clone()].to_vec()
+        let m = must_ok(maeum.learn.collect_batch("/d", 2, 65536, learned.clone()))
+        assert m.len() == 2
+        assert m[0].path == "/d/b.md"
+        assert m[1].path == "/d/c.md"
+        let m1 = must_ok(maeum.learn.collect_batch("/d", 1, 65536, learned.clone()))
+        assert m1.len() == 1
+        assert m1[0].path == "/d/b.md"
+        let m2 = must_ok(maeum.learn.collect_batch("/d", 2, 7, learned.clone()))
+        assert m2.len() == 1
+        assert m2[0].path == "/d/b.md"
+        let all_learned: Vec<str> = ["/d/a.md".clone(), "/d/b.md".clone(), "/d/c.md".clone()].to_vec()
+        let r = maeum.learn.collect_batch("/d", 2, 65536, all_learned)
+        let msg = match r {
+            .Ok(_) => "".clone(),
+            .Err(e) => e,
+        }
+        assert msg.contains("no new materials")
+        let r2 = maeum.learn.collect_batch("/nope", 2, 65536, Vec.new())
+        let msg2 = match r2 {
+            .Ok(_) => "".clone(),
+            .Err(e) => e,
+        }
+        assert msg2.contains("path not found")
+    }
+}
