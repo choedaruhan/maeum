@@ -1,0 +1,175 @@
+namespace soom.verify
+
+priv fn ok_check() -> soom.policy.CheckSpec {
+    soom.policy.CheckSpec { name: "ok", cmd: ["/bin/sh", "-c", "exit 0"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 }
+}
+
+priv fn ok_policy(harness: str) -> soom.policy.Policy {
+    let p = soom.policy.default_policy(harness)
+    p.checks.push(ok_check())
+    p
+}
+
+priv fn rc(id: str, target: str, content: str) -> soom.model.Candidate {
+    soom.model.Candidate { id: id.clone(), kind: .Rule, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: target.clone(), content: content.clone() }
+}
+
+priv fn sc(id: str, target: str, content: str) -> soom.model.Candidate {
+    soom.model.Candidate { id: id.clone(), kind: .Skill, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: target.clone(), content: content.clone() }
+}
+
+test "changed_bytes counts differing lines" {
+    assert soom.verify.changed_bytes("a\n", "a\n") == 0
+    assert soom.verify.changed_bytes("", "a\n") == 2
+    assert soom.verify.changed_bytes("a\n", "a\nb\n") == 2
+    assert soom.verify.changed_bytes("a\nX\nc\n", "a\nY\nc\n") == 4
+    assert soom.verify.changed_bytes("a\nb\nc\n", "a\nc\n") == 2
+}
+
+test "working copy copies only managed files and applies candidates" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("soom-workcopy")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root = std.r#test.TempDir.path(td).clone()
+        let h = std.path.join(root, "h")
+        std.sys.Fs.make_dir_all(std.path.join(h, "skills/soom/x"))?
+        std.sys.Fs.make_dir_all(std.path.join(h, "skills/other/y"))?
+        std.sys.write_text(std.path.join(h, "AGENTS.md"), "human\n")?
+        std.sys.write_text(std.path.join(h, "skills/soom/x/SKILL.md"), "S")?
+        std.sys.write_text(std.path.join(h, "skills/other/y/SKILL.md"), "Y")?
+        std.sys.write_text(std.path.join(h, "opencode.jsonc"), "{}")?
+        let p = ok_policy(h)
+        let dest = std.path.join(root, "wc")
+        soom.verify.make_working_copy(h, p, dest)?
+        assert std.sys.Fs.read_text(std.path.join(dest, "AGENTS.md"))? == "human\n"
+        assert std.sys.Fs.read_text(std.path.join(dest, "skills/soom/x/SKILL.md"))? == "S"
+        assert !(std.sys.Fs.exists(std.path.join(dest, "skills/other/y/SKILL.md")) catch { _ => false })
+        assert !(std.sys.Fs.exists(std.path.join(dest, "opencode.jsonc")) catch { _ => false })
+        assert soom.verify.apply_candidate_to_dir(dest, p, rc("c_1_1", "AGENTS.md#soom", "NEW"))?
+        assert std.sys.Fs.read_text(std.path.join(dest, "AGENTS.md"))? == "human\n\n<!-- soom:begin -->\nNEW\n<!-- soom:end -->\n"
+        assert soom.verify.apply_candidate_to_dir(dest, p, sc("y", "skills/soom/y/SKILL.md", "BODY"))?
+        assert std.sys.Fs.read_text(std.path.join(dest, "skills/soom/y/SKILL.md"))? == "BODY"
+        std.sys.write_text(std.path.join(dest, "AGENTS.md"), "<!-- soom:begin -->\nbroken\n")?
+        assert !soom.verify.apply_candidate_to_dir(dest, p, rc("c_1_1", "AGENTS.md#soom", "NEW2"))?
+    }
+}
+
+test "select greedy scenarios" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        let td = std.r#test.TempDir.with_prefix("soom-select")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let root = std.r#test.TempDir.path(td).clone()
+        let state = std.path.join(root, "state")
+
+        // 1: two rule candidates -> first applied, second deferred
+        let h1 = std.path.join(root, "h1")
+        std.sys.Fs.make_dir_all(h1)?
+        let p1 = ok_policy(h1)
+        let c1: Vec<soom.model.Candidate> = [rc("c_1_1", "AGENTS.md#soom", "A"), rc("c_1_2", "AGENTS.md#soom", "B")].to_vec()
+        let s1 = soom.verify.select(state, p1, 1, c1)?
+        assert s1.outcomes.len() == 2
+        assert s1.outcomes[0].status == "applied"
+        assert s1.outcomes[1].status == "deferred"
+        assert s1.outcomes[1].reason == "rule_already_applied"
+        assert s1.accepted.len() == 1
+        assert !(std.sys.Fs.exists(std.path.join(h1, "AGENTS.md")) catch { _ => false })
+
+        // 2: rule + skill -> both applied
+        let h2 = std.path.join(root, "h2")
+        std.sys.Fs.make_dir_all(h2)?
+        let p2 = ok_policy(h2)
+        let c2: Vec<soom.model.Candidate> = [rc("c_2_1", "AGENTS.md#soom", "A"), sc("sk", "skills/soom/sk/SKILL.md", "B")].to_vec()
+        let s2 = soom.verify.select(state, p2, 2, c2)?
+        assert s2.outcomes[0].status == "applied"
+        assert s2.outcomes[1].status == "applied"
+        assert s2.accepted.len() == 2
+
+        // 3: duplicate skill target -> second rejected
+        let h3 = std.path.join(root, "h3")
+        std.sys.Fs.make_dir_all(h3)?
+        let p3 = ok_policy(h3)
+        let c3: Vec<soom.model.Candidate> = [sc("dup", "skills/soom/dup/SKILL.md", "A"), sc("dup", "skills/soom/dup/SKILL.md", "B")].to_vec()
+        let s3 = soom.verify.select(state, p3, 3, c3)?
+        assert s3.outcomes[0].status == "applied"
+        assert s3.outcomes[1].status == "rejected"
+        assert s3.outcomes[1].reason == "duplicate_target"
+
+        // 4: more than max_candidates_per_cycle
+        let h4 = std.path.join(root, "h4")
+        std.sys.Fs.make_dir_all(h4)?
+        let p4 = ok_policy(h4)
+        let c4: Vec<soom.model.Candidate> = [
+            sc("a", "skills/soom/a/SKILL.md", "A"),
+            sc("b", "skills/soom/b/SKILL.md", "B"),
+            sc("c", "skills/soom/c/SKILL.md", "C"),
+            rc("d", "AGENTS.md#soom", "D"),
+        ].to_vec()
+        let s4 = soom.verify.select(state, p4, 4, c4)?
+        assert s4.outcomes.len() == 4
+        assert s4.outcomes[3].status == "rejected"
+        assert s4.outcomes[3].reason == "too_many_candidates"
+
+        // 5: changed-bytes budget
+        let h5 = std.path.join(root, "h5")
+        std.sys.Fs.make_dir_all(h5)?
+        let p5 = ok_policy(h5)
+        p5.budgets.max_changed_bytes_per_cycle = 10
+        let c5: Vec<soom.model.Candidate> = [
+            rc("big", "AGENTS.md#soom", "0123456789abc"),
+            rc("ok", "AGENTS.md#soom", "oi"),
+            sc("sk", "skills/soom/sk/SKILL.md", "1234567890"),
+        ].to_vec()
+        let s5 = soom.verify.select(state, p5, 5, c5)?
+        assert s5.outcomes[0].status == "rejected"
+        assert s5.outcomes[0].reason == "budget_exceeded"
+        assert s5.outcomes[1].status == "applied"
+        assert s5.outcomes[2].status == "rejected"
+        assert s5.outcomes[2].reason == "budget_exceeded"
+
+        // 6: failing content check
+        let h6 = std.path.join(root, "h6")
+        std.sys.Fs.make_dir_all(h6)?
+        std.sys.write_text(std.path.join(h6, "AGENTS.md"), "<!-- soom:begin -->\nOK\n<!-- soom:end -->\n")?
+        let p6 = soom.policy.default_policy(h6)
+        p6.checks.push(soom.policy.CheckSpec { name: "grepOK", cmd: ["/bin/sh", "-c", r#"grep -q OK "$SOOM_HARNESS/AGENTS.md""#].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        let c6: Vec<soom.model.Candidate> = [rc("bad", "AGENTS.md#soom", "not good"), rc("good", "AGENTS.md#soom", "OK")].to_vec()
+        let s6 = soom.verify.select(state, p6, 6, c6)?
+        assert s6.outcomes[0].status == "rejected"
+        assert s6.outcomes[0].reason == "check_failed"
+        assert s6.outcomes[1].status == "applied"
+
+        // 7: metric regression
+        let h7 = std.path.join(root, "h7")
+        std.sys.Fs.make_dir_all(h7)?
+        let p7 = soom.policy.default_policy(h7)
+        let script = r#"n=$(grep -c bad "$SOOM_HARNESS/AGENTS.md"); echo "{\"score\": $((10-n))}""#
+        p7.checks.push(soom.policy.CheckSpec { name: "score", cmd: ["/bin/sh", "-c", script].to_vec(), metric_json: .Some("score"), must_not_regress: true, timeout_ms: 5000 })
+        let c7: Vec<soom.model.Candidate> = [rc("bad", "AGENTS.md#soom", "bad"), rc("fine", "AGENTS.md#soom", "fine")].to_vec()
+        let s7 = soom.verify.select(state, p7, 7, c7)?
+        assert s7.outcomes[0].status == "rejected"
+        assert s7.outcomes[0].reason == "metric_regressed"
+        assert s7.outcomes[1].status == "applied"
+
+        // 8: invalid baseline rejects everyone
+        let h8 = std.path.join(root, "h8")
+        std.sys.Fs.make_dir_all(h8)?
+        let p8 = soom.policy.default_policy(h8)
+        p8.checks.push(soom.policy.CheckSpec { name: "boom", cmd: ["/bin/sh", "-c", "exit 3"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        let c8: Vec<soom.model.Candidate> = [rc("c_8_1", "AGENTS.md#soom", "A")].to_vec()
+        let s8 = soom.verify.select(state, p8, 8, c8)?
+        assert s8.outcomes[0].status == "rejected"
+        assert s8.outcomes[0].reason == "baseline_invalid"
+
+        // 9: empty checks -> no_checks
+        let h9 = std.path.join(root, "h9")
+        std.sys.Fs.make_dir_all(h9)?
+        let p9 = soom.policy.default_policy(h9)
+        let c9: Vec<soom.model.Candidate> = [rc("c_9_1", "AGENTS.md#soom", "A")].to_vec()
+        let s9 = soom.verify.select(state, p9, 9, c9)?
+        assert s9.outcomes[0].status == "rejected"
+        assert s9.outcomes[0].reason == "no_checks"
+
+        // per-cycle work dir cleaned up
+        assert !(std.sys.Fs.exists(std.path.join(state, "work/cycle-9")) catch { _ => false })
+    }
+}
