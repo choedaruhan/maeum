@@ -1,0 +1,5 @@
+Package {
+    name: "soom"
+    entry: "soom.main"
+    version: "0.0.1"
+}

@@ -1,0 +1,36 @@
+namespace soom.paths
+
+test "safe relative paths" {
+    assert soom.paths.is_safe_rel("AGENTS.md")
+    assert soom.paths.is_safe_rel("skills/soom/x/SKILL.md")
+}
+
+test "unsafe relative paths" {
+    assert !soom.paths.is_safe_rel("")
+    assert !soom.paths.is_safe_rel("/abs")
+    assert !soom.paths.is_safe_rel("a/../b")
+    assert !soom.paths.is_safe_rel("./a")
+    assert !soom.paths.is_safe_rel("a//b")
+    assert !soom.paths.is_safe_rel("a/")
+    assert !soom.paths.is_safe_rel("a/./b")
+    assert !soom.paths.is_safe_rel("a\\b")
+}
+
+test "safe rel property" (seed: u64, mut t: std.Tape) {
+    let choices = ["a", "b", "..", ".", "", "x-y"]
+    let count = 1 + t.pick(4)
+    let parts: Vec<str> = Vec.new()
+    let i: u64 = 0
+    while i < count {
+        parts.push(choices[t.pick(6)].clone())
+        i += 1
+    }
+    let rel = std.text.join(parts, "/")
+    let expected = true
+    for p in parts {
+        if p == "" || p == "." || p == ".." {
+            expected = false
+        }
+    }
+    assert soom.paths.is_safe_rel(rel) == expected
+}

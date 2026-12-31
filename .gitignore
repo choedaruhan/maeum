@@ -1,0 +1,5 @@
+.blood/
+.soom/
+target/
+*.tmp
+/soom
