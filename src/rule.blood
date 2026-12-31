@@ -1,7 +1,7 @@
-namespace maum.rule
+namespace maeum.rule
 
-pub const BEGIN: str = "<!-- maum:begin -->"
-pub const END: str = "<!-- maum:end -->"
+pub const BEGIN: str = "<!-- maeum:begin -->"
+pub const END: str = "<!-- maeum:end -->"
 
 @derive(std.Eq, std.Show)
 pub enum BlockState {

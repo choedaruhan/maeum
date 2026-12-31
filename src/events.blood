@@ -1,4 +1,4 @@
-namespace maum.events
+namespace maeum.events
 
 pub struct Event {
     pub id: str,
@@ -100,7 +100,7 @@ pub fn ingest(state: str, extra_file: Option<str>, cycle: u64, now_ns: u64) -> I
                 invalid += 1
                 continue
             }
-            let id = "e_${maum.hash.short_hash(line)}"
+            let id = "e_${maeum.hash.short_hash(line)}"
             if seen.contains(id) {
                 skipped += 1
                 continue

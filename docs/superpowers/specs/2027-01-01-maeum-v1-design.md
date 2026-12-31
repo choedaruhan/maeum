@@ -1,9 +1,9 @@
-# 마음 (maum) v1 설계 문서 — 팔식(八識)의 마음
+# 마음 (maeum) v1 설계 문서 — 팔식(八識)의 마음
 
 - 날짜: 2027-01-01
 - 상태: 승인 대기 (v1)
-- 저장소: `~/Code/maum` (브랜치 `maum-v1`, `maum-v0` 위에 쌓임)
-- 선행: v0 설계 `docs/superpowers/specs/2027-01-01-maum-design.md` (v0 = 몸)
+- 저장소: `~/Code/maeum` (브랜치 `maeum-v1`, `maeum-v0` 위에 쌓임)
+- 선행: v0 설계 `docs/superpowers/specs/2027-01-01-maeum-design.md` (v0 = 몸)
 
 ## 1. 무엇을, 왜
 
@@ -75,14 +75,14 @@ v1은 그 몸에 **마음**을 넣는다.
   — 그래야 기억이 가득 찬 뒤에도 새로 배운 것이 남는다. 보호할 씨앗만 남았는데도 초과하면 그때는 배치 안에서
   같은 순서로 잊는다.
 
-### 4.2 학습 `maum learn <path>...`
+### 4.2 학습 `maeum learn <path>...`
 
 - 입력: 파일 1개 이상. 디렉터리는 하위 `.md`를 재귀 수집(깊이 ≤ 6, 숨김 디렉터리·`node_modules` 제외, 경로 오름차순).
 - 예산: `learn_max_files`(기본 20)개, `learn_max_bytes`(기본 65536)바이트. 넘으면 실행 전 실패(exit 1, 파일을 줄여 다시 실행). 존재하지 않는 경로도 exit 1.
 - **재개 규칙:**
-  - pending `learn` 사이클이 **없을 때**: `maum learn <path>...` — 경로가 하나도 없으면 사용법 오류(exit 2).
+  - pending `learn` 사이클이 **없을 때**: `maeum learn <path>...` — 경로가 하나도 없으면 사용법 오류(exit 2).
     재료 수집·예산·경로 검사는 이때만 하고, 실패하면 사이클을 만들지 않고 exit 1.
-  - pending `learn` 사이클이 **있을 때**: 인자 없는 `maum learn`이 그 사이클을 재개한다(브리프의 재료를 그대로 씀;
+  - pending `learn` 사이클이 **있을 때**: 인자 없는 `maeum learn`이 그 사이클을 재개한다(브리프의 재료를 그대로 씀;
     파일이 바뀌었거나 사라졌어도 다시 읽지 않는다). 경로 인자를 주면 사용법 오류(exit 2).
   - CLI는 `cycle.has_pending(state, .Learn)`으로 분기한 뒤, 새 사이클일 때만 `learn.collect_materials` 결과를
     `cycle.learn(state, p, materials)`에 넘긴다.
@@ -108,18 +108,18 @@ v1은 그 몸에 **마음**을 넣는다.
   (`mode: "sleep"`의 기존 `SleepHasCandidates`는 그대로 둔다.)
 - 새 오류 `BadSeed` — `seeds` 배열 모양이 틀리거나 title/body가 문자열이 아닐 때(shape 검증).
   길이 초과는 cycle이 막는다(`last_error: "seed_too_large"`, Failed, pending 유지).
-- `Response` 구조체에 `seeds: Vec<SeedDraft>` 추가. `SeedDraft { title, body }`는 `maum.model`.
+- `Response` 구조체에 `seeds: Vec<SeedDraft>` 추가. `SeedDraft { title, body }`는 `maeum.model`.
 
-### 4.4 기억 꺼내기 `maum recall`
+### 4.4 기억 꺼내기 `maeum recall`
 
-- `maum recall "<질의>" [--limit N]`
+- `maeum recall "<질의>" [--limit N]`
   - 질의를 공백으로 나눈 토큰(ASCII 소문자화)마다: title에 있으면 +2, body에 있으면 +1.
   - 점수 0인 씨앗은 제외. 점수 내림차순 → `hits` 내림차순 → `id` 오름차순. 상위 `limit`(기본 `recall_default_limit` = 5).
   - 꺼낸 씨앗은 `hits += 1`, `last_recalled_at = now` 로 저장(사용된 기억).
   - 출력: 씨앗마다 `[s_0001] title (hits N)` 줄 + 빈 줄 + 본문 + 빈 줄. 없으면 `no memories`.
-- `maum recall --id <seed-id>`: 한 씨앗의 본문 전체(역시 hits 갱신). 없으면 stderr 오류 + exit 1.
-- `maum seeds [--json]`: 전체 씨앗 목록 — 기본 `[id] title (hits N)` 줄들, `--json`은 씨앗 객체 배열.
-- 두 명령 모두 `--harness`(정책의 harness와 같을 때만)와 `MAUM_STATE` 규칙을 다른 명령과 똑같이 따른다.
+- `maeum recall --id <seed-id>`: 한 씨앗의 본문 전체(역시 hits 갱신). 없으면 stderr 오류 + exit 1.
+- `maeum seeds [--json]`: 전체 씨앗 목록 — 기본 `[id] title (hits N)` 줄들, `--json`은 씨앗 객체 배열.
+- 두 명령 모두 `--harness`(정책의 harness와 같을 때만)와 `MAEUM_STATE` 규칙을 다른 명령과 똑같이 따른다.
 
 ### 4.5 브리프의 기억 (제7식 자기모델)
 
@@ -134,7 +134,7 @@ v1은 그 몸에 **마음**을 넣는다.
   `Policy` 구조체·parse·encode에 반영.
 - `model.CycleKind`에 `Learn` 추가, `cycle_kind_str`/`parse_cycle_kind`에 `"learn"`.
 - `cycle.Outcome`에 `Learned { stored: u64, forgotten: u64 }` 추가.
-- `maum status` 텍스트에 `seeds: <n>` 줄 추가, `--json`에 `"seeds": n`.
+- `maeum status` 텍스트에 `seeds: <n>` 줄 추가, `--json`에 `"seeds": n`.
 - CLI에 `learn`, `recall`, `seeds` 하위 명령 추가. 기존 명령·종료 코드 규칙(0/1/2) 그대로.
 
 ### 4.7 상태 레이아웃 추가
@@ -194,6 +194,6 @@ v1은 그 몸에 **마음**을 넣는다.
 ## 6. 빌더에게 남기는 것
 
 - Blood std API의 정확한 이름·시그니처는 v0 스파이크 노트(`docs/notes/blood-api-spike.md`)와 최신 `blood guide`로 확인.
-- `memory` 파일/JSON 스키마 헬퍼는 `@derive(std.Json)` 구조체와 `maum.jsonutil` 중 빌더 선택.
+- `memory` 파일/JSON 스키마 헬퍼는 `@derive(std.Json)` 구조체와 `maeum.jsonutil` 중 빌더 선택.
 - `collect_materials`의 디렉터리 순회 구현 방식(재귀 함수 vs 명시 스택)은 빌더 재량.
 - 브리프 body 절단은 500바이트 기준 UTF-8 경계 보정 함수(`floor_char_boundary` 계열) 사용.

@@ -1,50 +1,50 @@
-namespace maum.versions
+namespace maeum.versions
 
-priv fn rc(id: str, content: str) -> maum.model.Candidate {
-    maum.model.Candidate { id: id.clone(), kind: .Rule, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "AGENTS.md#maum".clone(), content: content.clone() }
+priv fn rc(id: str, content: str) -> maeum.model.Candidate {
+    maeum.model.Candidate { id: id.clone(), kind: .Rule, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "AGENTS.md#maeum".clone(), content: content.clone() }
 }
 
-priv fn sc(id: str, content: str) -> maum.model.Candidate {
-    maum.model.Candidate { id: id.clone(), kind: .Skill, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "skills/maum/${id}/SKILL.md", content: content.clone() }
+priv fn sc(id: str, content: str) -> maeum.model.Candidate {
+    maeum.model.Candidate { id: id.clone(), kind: .Skill, title: "t".clone(), rationale: "r".clone(), evidence: Vec.new(), target: "skills/maeum/${id}/SKILL.md", content: content.clone() }
 }
 
 priv fn seed_harness() needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("/h/skills/maum/x")?
+    std.sys.Fs.make_dir_all("/h/skills/maeum/x")?
     std.sys.write_text("/h/AGENTS.md", "human\n")?
-    std.sys.write_text("/h/skills/maum/x/SKILL.md", "S")?
+    std.sys.write_text("/h/skills/maeum/x/SKILL.md", "S")?
 }
 
 test "init captures baseline snapshot" {
     provide { std.sys.MemFs } {
         seed_harness()?
-        let p = maum.policy.default_policy("/h")
-        assert maum.versions.init("/s", "/h", p, 100)
+        let p = maeum.policy.default_policy("/h")
+        assert maeum.versions.init("/s", "/h", p, 100)
         let m = std.sys.Fs.read_text("/s/versions/0/manifest.json")?
         assert m.contains("\"rule_present\":false")
         assert m.contains("\"skills\":[\"x\"]")
         assert m.contains("\"seq\":0")
-        assert std.sys.Fs.read_text("/s/versions/0/snapshot/skills/maum/x/SKILL.md")? == "S"
-        let l = maum.versions.read_ledger("/s")
+        assert std.sys.Fs.read_text("/s/versions/0/snapshot/skills/maeum/x/SKILL.md")? == "S"
+        let l = maeum.versions.read_ledger("/s")
         assert l.current == 0
         assert l.next_seq == 1
         assert l.events.len() == 0
-        assert maum.versions.current("/s") == 0
+        assert maeum.versions.current("/s") == 0
     }
 }
 
 test "apply_one snapshots each version" {
     provide { std.sys.MemFs } {
         seed_harness()?
-        let p = maum.policy.default_policy("/h")
-        assert maum.versions.init("/s", "/h", p, 100)
-        let r1 = maum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200)
+        let p = maeum.policy.default_policy("/h")
+        assert maeum.versions.init("/s", "/h", p, 100)
+        let r1 = maeum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200)
         assert r1 == .Some(1)
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maum:begin -->\nR\n<!-- maum:end -->\n"
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maeum:begin -->\nR\n<!-- maeum:end -->\n"
         let m1 = std.sys.Fs.read_text("/s/versions/1/manifest.json")?
         assert m1.contains("\"rule_present\":true")
         assert m1.contains("\"skills\":[\"x\"]")
         assert std.sys.Fs.read_text("/s/versions/1/snapshot/AGENTS.md.block")? == "R"
-        let l1 = maum.versions.read_ledger("/s")
+        let l1 = maeum.versions.read_ledger("/s")
         assert l1.current == 1
         assert l1.next_seq == 2
         assert l1.events.len() == 1
@@ -52,19 +52,19 @@ test "apply_one snapshots each version" {
         assert l1.events[0].seq == 1
         assert l1.events[0].at == 200
 
-        let r2 = maum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300)
+        let r2 = maeum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300)
         assert r2 == .Some(2)
-        assert std.sys.Fs.read_text("/h/skills/maum/y/SKILL.md")? == "YS"
-        let l2 = maum.versions.read_ledger("/s")
+        assert std.sys.Fs.read_text("/h/skills/maeum/y/SKILL.md")? == "YS"
+        let l2 = maeum.versions.read_ledger("/s")
         assert l2.current == 2
         assert l2.next_seq == 3
 
-        let r3 = maum.versions.apply_one("/s", "/h", p, rc("c_3_1", "R2"), 400)
+        let r3 = maeum.versions.apply_one("/s", "/h", p, rc("c_3_1", "R2"), 400)
         assert r3 == .Some(3)
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maum:begin -->\nR2\n<!-- maum:end -->\n"
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maeum:begin -->\nR2\n<!-- maeum:end -->\n"
         assert std.sys.Fs.read_text("/s/versions/1/snapshot/AGENTS.md.block")? == "R"
         assert std.sys.Fs.read_text("/s/versions/3/snapshot/AGENTS.md.block")? == "R2"
-        let l3 = maum.versions.read_ledger("/s")
+        let l3 = maeum.versions.read_ledger("/s")
         assert l3.current == 3
         assert l3.next_seq == 4
         assert l3.events.len() == 3
@@ -74,47 +74,47 @@ test "apply_one snapshots each version" {
 test "revert to earlier version and redo forward" {
     provide { std.sys.MemFs } {
         seed_harness()?
-        let p = maum.policy.default_policy("/h")
-        assert maum.versions.init("/s", "/h", p, 100)
-        assert maum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200) == .Some(1)
-        assert maum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300) == .Some(2)
-        assert maum.versions.apply_one("/s", "/h", p, rc("c_3_1", "R2"), 400) == .Some(3)
+        let p = maeum.policy.default_policy("/h")
+        assert maeum.versions.init("/s", "/h", p, 100)
+        assert maeum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200) == .Some(1)
+        assert maeum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300) == .Some(2)
+        assert maeum.versions.apply_one("/s", "/h", p, rc("c_3_1", "R2"), 400) == .Some(3)
 
-        assert maum.versions.revert_to("/s", "/h", p, 0, 500)
+        assert maeum.versions.revert_to("/s", "/h", p, 0, 500)
         assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n"
-        assert !(std.sys.Fs.exists("/h/skills/maum/y/SKILL.md") catch { _ => false })
-        assert std.sys.Fs.read_text("/h/skills/maum/x/SKILL.md")? == "S"
-        let l0 = maum.versions.read_ledger("/s")
+        assert !(std.sys.Fs.exists("/h/skills/maeum/y/SKILL.md") catch { _ => false })
+        assert std.sys.Fs.read_text("/h/skills/maeum/x/SKILL.md")? == "S"
+        let l0 = maeum.versions.read_ledger("/s")
         assert l0.current == 0
         assert l0.next_seq == 4
         assert l0.events[l0.events.len() - 1].op == "reverted"
         assert l0.events[l0.events.len() - 1].seq == 0
         assert l0.events[l0.events.len() - 1].at == 500
 
-        assert maum.versions.revert_to("/s", "/h", p, 3, 600)
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maum:begin -->\nR2\n<!-- maum:end -->\n"
-        assert std.sys.Fs.read_text("/h/skills/maum/y/SKILL.md")? == "YS"
-        assert maum.versions.read_ledger("/s").current == 3
+        assert maeum.versions.revert_to("/s", "/h", p, 3, 600)
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maeum:begin -->\nR2\n<!-- maeum:end -->\n"
+        assert std.sys.Fs.read_text("/h/skills/maeum/y/SKILL.md")? == "YS"
+        assert maeum.versions.read_ledger("/s").current == 3
 
-        assert !maum.versions.revert_to("/s", "/h", p, 99, 700)
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maum:begin -->\nR2\n<!-- maum:end -->\n"
-        assert maum.versions.read_ledger("/s").current == 3
-        assert !maum.versions.restore("/s", 42, "/h", p)
+        assert !maeum.versions.revert_to("/s", "/h", p, 99, 700)
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "human\n\n<!-- maeum:begin -->\nR2\n<!-- maeum:end -->\n"
+        assert maeum.versions.read_ledger("/s").current == 3
+        assert !maeum.versions.restore("/s", 42, "/h", p)
     }
 }
 
 test "malformed AGENTS.md blocks applies without partial changes" {
     provide { std.sys.MemFs } {
         seed_harness()?
-        let p = maum.policy.default_policy("/h")
-        assert maum.versions.init("/s", "/h", p, 100)
-        std.sys.write_text("/h/AGENTS.md", "<!-- maum:begin -->\nbroken\n")?
-        assert maum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200) is .None
-        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "<!-- maum:begin -->\nbroken\n"
+        let p = maeum.policy.default_policy("/h")
+        assert maeum.versions.init("/s", "/h", p, 100)
+        std.sys.write_text("/h/AGENTS.md", "<!-- maeum:begin -->\nbroken\n")?
+        assert maeum.versions.apply_one("/s", "/h", p, rc("c_1_1", "R"), 200) is .None
+        assert std.sys.Fs.read_text("/h/AGENTS.md")? == "<!-- maeum:begin -->\nbroken\n"
         // malformed markers also pause skill-only applies (snapshot could not be taken)
-        assert maum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300) is .None
-        assert !(std.sys.Fs.exists("/h/skills/maum/y/SKILL.md") catch { _ => false })
-        let l = maum.versions.read_ledger("/s")
+        assert maeum.versions.apply_one("/s", "/h", p, sc("y", "YS"), 300) is .None
+        assert !(std.sys.Fs.exists("/h/skills/maeum/y/SKILL.md") catch { _ => false })
+        let l = maeum.versions.read_ledger("/s")
         assert l.current == 0
         assert l.next_seq == 1
         assert l.events.len() == 0

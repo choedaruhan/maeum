@@ -1,4 +1,4 @@
-namespace maum.candidates
+namespace maeum.candidates
 
 pub fn valid_id(id: str) -> bool {
     let n = id.len()
@@ -13,26 +13,26 @@ pub fn valid_id(id: str) -> bool {
     true
 }
 
-pub fn rule_target(p: maum.policy.Policy) -> str {
+pub fn rule_target(p: maeum.policy.Policy) -> str {
     "${p.rule_file}#${p.rule_block}"
 }
 
-pub fn skill_target(p: maum.policy.Policy, id: str) -> str {
+pub fn skill_target(p: maeum.policy.Policy, id: str) -> str {
     std.path.join(p.skill_dir, "${id}/SKILL.md")
 }
 
-pub fn validate(c: maum.model.Candidate, p: maum.policy.Policy) -> Option<str> {
+pub fn validate(c: maeum.model.Candidate, p: maeum.policy.Policy) -> Option<str> {
     if !valid_id(c.id) { return .Some("bad_id") }
     match c.kind {
         .Rule => {
-            if !maum.paths.is_safe_rel(p.rule_file) { return .Some("unsafe_path") }
+            if !maeum.paths.is_safe_rel(p.rule_file) { return .Some("unsafe_path") }
             if c.target != rule_target(p) { return .Some("bad_target") }
             if c.content.len() == 0 { return .Some("empty_content") }
             if c.content.lines().len() > p.budgets.max_rule_lines { return .Some("rule_too_long") }
             .None
         }
         .Skill => {
-            if !maum.paths.is_safe_rel(c.target) { return .Some("unsafe_path") }
+            if !maeum.paths.is_safe_rel(c.target) { return .Some("unsafe_path") }
             if c.target != skill_target(p, c.id) { return .Some("bad_target") }
             if c.content.len() == 0 { return .Some("empty_content") }
             .None
@@ -46,7 +46,7 @@ priv fn lstat_opt(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
 }
 
 pub fn check_target_path(harness: str, rel: str) -> Option<str> needs { std.sys.Fs } {
-    if !maum.paths.is_safe_rel(rel) { return .Some("unsafe_path") }
+    if !maeum.paths.is_safe_rel(rel) { return .Some("unsafe_path") }
     let cur = harness.clone()
     for part in rel.split("/") {
         cur.push("/")
@@ -71,17 +71,17 @@ priv struct Manifest {
     bytes: u64,
 }
 
-pub fn quarantine(state: str, cycle: u64, c: maum.model.Candidate, p: maum.policy.Policy) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn quarantine(state: str, cycle: u64, c: maeum.model.Candidate, p: maeum.policy.Policy) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     let rel = if c.kind is .Rule { p.rule_file.clone() } else { c.target.clone() }
     // Never let an untrusted target escape the quarantine directory.
-    if !maum.paths.is_safe_rel(rel) { return }
+    if !maeum.paths.is_safe_rel(rel) { return }
     let qdir = std.path.join(state, "quarantine")
     let dir = std.path.join(qdir, c.id)
     std.sys.Fs.make_dir_all(dir)?
     let m = Manifest {
         id: c.id.clone(),
         cycle,
-        kind: maum.model.candidate_kind_str(c.kind).clone(),
+        kind: maeum.model.candidate_kind_str(c.kind).clone(),
         title: c.title.clone(),
         rationale: c.rationale.clone(),
         evidence: c.evidence.clone(),

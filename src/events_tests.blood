@@ -1,10 +1,10 @@
-namespace maum.events
+namespace maeum.events
 
 test "short hash is 16 lowercase hex" {
-    let h = maum.hash.short_hash("a")
+    let h = maeum.hash.short_hash("a")
     assert h.len() == 16
-    assert h == maum.hash.short_hash("a")
-    assert h != maum.hash.short_hash("b")
+    assert h == maeum.hash.short_hash("a")
+    assert h != maeum.hash.short_hash("b")
     for i in 0..h.len() {
         let b = h.byte(i)
         assert (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
@@ -15,15 +15,15 @@ test "ingest counts, CRLF and dedupe" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/s/events/in")?
         std.sys.write_text("/s/events/in/a.jsonl", "{\"kind\":\"failure\",\"text\":\"skill not found\"}\r\n\n   \n{\"text\":\"no kind\"}\nnot json\n")?
-        let r = maum.events.ingest("/s", .None, 4, 100)?
+        let r = maeum.events.ingest("/s", .None, 4, 100)?
         assert r.added == 2
         assert r.skipped == 0
         assert r.invalid == 1
-        let r2 = maum.events.ingest("/s", .None, 4, 101)?
+        let r2 = maeum.events.ingest("/s", .None, 4, 101)?
         assert r2.added == 0
         assert r2.skipped == 2
         assert r2.invalid == 1
-        let evs = maum.events.load_all("/s")?
+        let evs = maeum.events.load_all("/s")?
         assert evs.len() == 2
         assert evs[0].kind == "failure"
         assert evs[0].text == "skill not found"
@@ -43,15 +43,15 @@ test "extra events file and recent" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/in")?
         std.sys.write_text("/in/x.jsonl", "{\"kind\":\"task\",\"text\":\"one\"}\n{\"kind\":\"task\",\"text\":\"two\"}\n{\"kind\":\"task\",\"text\":\"three\"}\n")?
-        let r = maum.events.ingest("/s", .Some("/in/x.jsonl"), 1, 10)?
+        let r = maeum.events.ingest("/s", .Some("/in/x.jsonl"), 1, 10)?
         assert r.added == 3
-        let evs = maum.events.load_all("/s")?
+        let evs = maeum.events.load_all("/s")?
         assert evs.len() == 3
-        let last2 = maum.events.recent(evs, 2)
+        let last2 = maeum.events.recent(evs, 2)
         assert last2.len() == 2
         assert last2[0].text == "two"
         assert last2[1].text == "three"
-        let all5 = maum.events.recent(evs, 5)
+        let all5 = maeum.events.recent(evs, 5)
         assert all5.len() == 3
     }
 }
@@ -63,20 +63,20 @@ test "prune old cycles" {
         std.sys.write_text("/in/c8.jsonl", "{\"text\":\"c8\"}\n")?
         std.sys.write_text("/in/c9.jsonl", "{\"text\":\"c9\"}\n")?
         std.sys.write_text("/in/c10.jsonl", "{\"text\":\"c10\"}\n")?
-        let _a = maum.events.ingest("/s", .Some("/in/c7.jsonl"), 7, 1)?
-        let _b = maum.events.ingest("/s", .Some("/in/c8.jsonl"), 8, 2)?
-        let _c = maum.events.ingest("/s", .Some("/in/c9.jsonl"), 9, 3)?
-        let _d = maum.events.ingest("/s", .Some("/in/c10.jsonl"), 10, 4)?
-        assert maum.events.load_all("/s")?.len() == 4
-        let dropped = maum.events.prune("/s", 2, 10)?
+        let _a = maeum.events.ingest("/s", .Some("/in/c7.jsonl"), 7, 1)?
+        let _b = maeum.events.ingest("/s", .Some("/in/c8.jsonl"), 8, 2)?
+        let _c = maeum.events.ingest("/s", .Some("/in/c9.jsonl"), 9, 3)?
+        let _d = maeum.events.ingest("/s", .Some("/in/c10.jsonl"), 10, 4)?
+        assert maeum.events.load_all("/s")?.len() == 4
+        let dropped = maeum.events.prune("/s", 2, 10)?
         assert dropped == 2
-        let evs = maum.events.load_all("/s")?
+        let evs = maeum.events.load_all("/s")?
         assert evs.len() == 2
         assert evs[0].cycle == 9
         assert evs[1].cycle == 10
         // when max_cycle < retain, nothing is dropped
-        let none = maum.events.prune("/s", 50, 3)?
+        let none = maeum.events.prune("/s", 50, 3)?
         assert none == 0
-        assert maum.events.load_all("/s")?.len() == 2
+        assert maeum.events.load_all("/s")?.len() == 2
     }
 }

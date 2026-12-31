@@ -1,48 +1,48 @@
-namespace maum.cycle
+namespace maeum.cycle
 
 test "breathe phase A writes brief and pending" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, maum.thinker.Thinker.Fake(.None) } {
-        let p = maum.policy.default_policy("/h")
-        let o = maum.cycle.breathe("/s", p, .None)?
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        let p = maeum.policy.default_policy("/h")
+        let o = maeum.cycle.breathe("/s", p, .None)?
         assert o == .Pending { brief_path: "/s/inbox/brief-1.json", response_path: "/s/inbox/response-1.json" }
         let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
-        let v = maum.jsonutil.parse(brief) ?? std.json.Value.Null
-        assert (maum.jsonutil.as_u64(maum.jsonutil.field(v, "schema")) ?? 0) == 1
-        assert (maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle")) ?? 0) == 1
-        assert (maum.jsonutil.as_str(maum.jsonutil.field(v, "mode")) ?? "") == "breathe"
-        let h = maum.jsonutil.field(v, "harness")
-        assert maum.jsonutil.field(h, "rule_body") is .Null
-        assert !(maum.jsonutil.field(v, "events") is .Null)
-        assert !(maum.jsonutil.field(v, "journal") is .Null)
-        assert !(maum.jsonutil.field(v, "versions") is .Null)
-        assert !(maum.jsonutil.field(v, "budgets") is .Null)
-        assert !(maum.jsonutil.field(v, "instructions") is .Null)
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "schema")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "cycle")) ?? 0) == 1
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "mode")) ?? "") == "breathe"
+        let h = maeum.jsonutil.field(v, "harness")
+        assert maeum.jsonutil.field(h, "rule_body") is .Null
+        assert !(maeum.jsonutil.field(v, "events") is .Null)
+        assert !(maeum.jsonutil.field(v, "journal") is .Null)
+        assert !(maeum.jsonutil.field(v, "versions") is .Null)
+        assert !(maeum.jsonutil.field(v, "budgets") is .Null)
+        assert !(maeum.jsonutil.field(v, "instructions") is .Null)
         let rec = std.sys.Fs.read_text("/s/cycles/1.json")?
-        let rv = maum.jsonutil.parse(rec) ?? std.json.Value.Null
-        assert (maum.jsonutil.as_str(maum.jsonutil.field(rv, "status")) ?? "") == "pending_response"
-        assert (maum.jsonutil.as_str(maum.jsonutil.field(rv, "kind")) ?? "") == "breathe"
-        assert (maum.jsonutil.as_u64(maum.jsonutil.field(rv, "ingest_added")) ?? 1) == 0
+        let rv = maeum.jsonutil.parse(rec) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(rv, "status")) ?? "") == "pending_response"
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(rv, "kind")) ?? "") == "breathe"
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(rv, "ingest_added")) ?? 1) == 0
         assert !(std.sys.Fs.exists("/h/AGENTS.md") catch { _ => false })
     }
 }
 
 test "resume pending cycle applies journal and finishes" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
-        let p = maum.policy.default_policy("/h")
-        provide { maum.thinker.Thinker.Fake(.None) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             assert o == .Pending { brief_path: "/s/inbox/brief-1.json", response_path: "/s/inbox/response-1.json" }
         }
         let brief_before = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"question","text":"why?","evidence":[],"ask_human":false}],"candidates":[]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
-        let recs = maum.cycle.load_records("/s")?
+        let recs = maeum.cycle.load_records("/s")?
         assert recs.len() == 1
         assert recs[0].status == .Done
-        let js = maum.journal.list("/s")?
+        let js = maeum.journal.list("/s")?
         assert js.len() == 1
         assert js[0].cycle == 1
         assert js[0].id == "q_1_1"
@@ -52,25 +52,25 @@ test "resume pending cycle applies journal and finishes" {
 
 test "invalid response keeps pending and resume works" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
-        let p = maum.policy.default_policy("/h")
-        provide { maum.thinker.Thinker.Fake(.Some("{bad")) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.Some("{bad")) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             let msg = match o {
                 .Failed { message } => message,
                 _ => "",
             }
             assert msg.len() > 0
         }
-        let recs = maum.cycle.load_records("/s")?
+        let recs = maeum.cycle.load_records("/s")?
         assert recs.len() == 1
         assert recs[0].status == .PendingResponse
         assert recs[0].last_error.is_some()
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"question","text":"why?","evidence":[],"ask_human":false}],"candidates":[]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
-        let recs2 = maum.cycle.load_records("/s")?
+        let recs2 = maeum.cycle.load_records("/s")?
         assert recs2.len() == 1
         assert recs2[0].status == .Done
     }
@@ -78,22 +78,22 @@ test "invalid response keeps pending and resume works" {
 
 test "unknown journal id rejects the whole response" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
-        let p = maum.policy.default_policy("/h")
-        provide { maum.thinker.Thinker.Fake(.None) } {
-            let _ = maum.cycle.breathe("/s", p, .None)?
+        let p = maeum.policy.default_policy("/h")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/s", p, .None)?
         }
         // valid open followed by an unknown resolve: neither may be applied
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"question","text":"ok","evidence":[]},{"op":"resolve","id":"q_9_9","answer":"x","evidence":[]}],"candidates":[]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             let msg = match o {
                 .Failed { message } => message,
                 _ => "",
             }
             assert msg.contains("q_9_9")
         }
-        assert maum.journal.list("/s")?.len() == 0
-        let recs = maum.cycle.load_records("/s")?
+        assert maeum.journal.list("/s")?.len() == 0
+        let recs = maeum.cycle.load_records("/s")?
         assert recs[0].status == .PendingResponse
         let err = recs[0].last_error ?? ""
         assert err.contains("q_9_9")
@@ -103,84 +103,84 @@ test "unknown journal id rejects the whole response" {
 test "sleep refreshes, prunes and rejects candidates" {
     provide { std.sys.MemFs, std.sys.Clock.Test } {
         std.sys.Clock.Test.advance(std.time.nanos(1_728_000_000_000_000))
-        let p = maum.policy.default_policy("/h")
+        let p = maeum.policy.default_policy("/h")
         p.retain_cycles = 2
         // prior cycles 1 and 2 so next seq is 3
-        let r1 = maum.cycle.CycleRecord { seq: 1, kind: .Sleep, status: .Done, created_at: 0, updated_at: 0, ingest_added: 0, ingest_skipped: 0, ingest_invalid: 0, last_error: .None, outcomes: Vec.new(), applied: Vec.new() }
-        let r2 = maum.cycle.CycleRecord { seq: 2, kind: .Breathe, status: .Done, created_at: 0, updated_at: 0, ingest_added: 0, ingest_skipped: 0, ingest_invalid: 0, last_error: .None, outcomes: Vec.new(), applied: Vec.new() }
-        maum.cycle.save_record("/s", r1)?
-        maum.cycle.save_record("/s", r2)?
+        let r1 = maeum.cycle.CycleRecord { seq: 1, kind: .Sleep, status: .Done, created_at: 0, updated_at: 0, ingest_added: 0, ingest_skipped: 0, ingest_invalid: 0, last_error: .None, outcomes: Vec.new(), applied: Vec.new() }
+        let r2 = maeum.cycle.CycleRecord { seq: 2, kind: .Breathe, status: .Done, created_at: 0, updated_at: 0, ingest_added: 0, ingest_skipped: 0, ingest_invalid: 0, last_error: .None, outcomes: Vec.new(), applied: Vec.new() }
+        maeum.cycle.save_record("/s", r1)?
+        maeum.cycle.save_record("/s", r2)?
         std.sys.Fs.make_dir_all("/s/events/in")?
         std.sys.write_text("/s/events/in/a.jsonl", "{\"text\":\"old\"}\n")?
-        let _ = maum.events.ingest("/s", .Some("/s/events/in/a.jsonl"), 1, 1)?
-        let _ = maum.journal.open("/s", 1, .Question, "old", [], false, 0)?
+        let _ = maeum.events.ingest("/s", .Some("/s/events/in/a.jsonl"), 1, 1)?
+        let _ = maeum.journal.open("/s", 1, .Question, "old", [], false, 0)?
         std.sys.Fs.make_dir_all("/s/quarantine/c_1_1")?
         std.sys.write_text("/s/quarantine/c_1_1/manifest.json", "{\"id\":\"c_1_1\",\"cycle\":1}")?
         std.sys.Fs.make_dir_all("/s/quarantine/c_2_1")?
         std.sys.write_text("/s/quarantine/c_2_1/manifest.json", "{\"id\":\"c_2_1\",\"cycle\":2}")?
 
-        provide { maum.thinker.Thinker.Fake(.None) } {
-            let o = maum.cycle.sleep("/s", p)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let o = maeum.cycle.sleep("/s", p)?
             assert o == .Pending { brief_path: "/s/inbox/brief-3.json", response_path: "/s/inbox/response-3.json" }
         }
         let brief = std.sys.Fs.read_text("/s/inbox/brief-3.json")?
-        let v = maum.jsonutil.parse(brief) ?? std.json.Value.Null
-        assert (maum.jsonutil.as_str(maum.jsonutil.field(v, "mode")) ?? "") == "sleep"
-        assert (maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle")) ?? 0) == 3
-        let js = maum.journal.list("/s")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "mode")) ?? "") == "sleep"
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "cycle")) ?? 0) == 3
+        let js = maeum.journal.list("/s")?
         assert js[0].status == .Dropped
         assert js[0].drop_reason == .Some("stale")
-        assert maum.events.load_all("/s")?.len() == 0
+        assert maeum.events.load_all("/s")?.len() == 0
         assert !(std.sys.Fs.exists("/s/quarantine/c_1_1") catch { _ => false })
         assert std.sys.Fs.exists("/s/quarantine/c_2_1") catch { _ => false }
 
         // sleep response with candidates is rejected, cycle stays pending
-        let bad = r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[{"kind":"rule","id":"c_3_1","title":"t","rationale":"r","evidence":[],"target":"AGENTS.md#maum","content":"x"}]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(bad)) } {
-            let o = maum.cycle.sleep("/s", p)?
+        let bad = r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[{"kind":"rule","id":"c_3_1","title":"t","rationale":"r","evidence":[],"target":"AGENTS.md#maeum","content":"x"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(bad)) } {
+            let o = maeum.cycle.sleep("/s", p)?
             let msg = match o {
                 .Failed { message } => message,
                 _ => "",
             }
             assert msg.len() > 0
         }
-        let recs = maum.cycle.load_records("/s")?
+        let recs = maeum.cycle.load_records("/s")?
         assert recs[2].status == .PendingResponse
 
         let good = r#"{"cycle":3,"mode":"sleep","journal":[{"op":"open","kind":"lesson","text":"L","evidence":[]}],"candidates":[]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(good)) } {
-            let o = maum.cycle.sleep("/s", p)?
+        provide { maeum.thinker.Thinker.Fake(.Some(good)) } {
+            let o = maeum.cycle.sleep("/s", p)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
-        let js2 = maum.journal.list("/s")?
+        let js2 = maeum.journal.list("/s")?
         assert js2.len() == 2
         assert js2[1].kind == .Lesson
-        assert maum.cycle.load_records("/s")?[2].status == .Done
+        assert maeum.cycle.load_records("/s")?[2].status == .Done
     }
 }
 
 test "breathe integration applies rule candidate" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Fixed } {
-        let td = std.r#test.TempDir.with_prefix("maum-cycle")?
+        let td = std.r#test.TempDir.with_prefix("maeum-cycle")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root = std.r#test.TempDir.path(td).clone()
         let h = std.path.join(root, "harness")
         std.sys.Fs.make_dir_all(h)?
-        let state = std.path.join(root, ".maum")
-        let p = maum.policy.default_policy(h)
-        p.checks.push(maum.policy.CheckSpec { name: "ok", cmd: ["/bin/sh", "-c", "exit 0"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
-        maum.policy.write_policy(state, p)?
-        assert maum.versions.init(state, h, p, 0)
+        let state = std.path.join(root, ".maeum")
+        let p = maeum.policy.default_policy(h)
+        p.checks.push(maeum.policy.CheckSpec { name: "ok", cmd: ["/bin/sh", "-c", "exit 0"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        maeum.policy.write_policy(state, p)?
+        assert maeum.versions.init(state, h, p, 0)
         std.sys.Fs.make_dir_all(std.path.join(state, "events/in"))?
         std.sys.write_text(std.path.join(state, "events/in/a.jsonl"), "{\"kind\":\"failure\",\"text\":\"x\"}\n")?
-        let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"question","text":"why?","evidence":["e_1"],"ask_human":false}],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","evidence":["e_1"],"target":"AGENTS.md#maum","content":"Always X"}]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe(state, p, .None)?
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"question","text":"why?","evidence":["e_1"],"ask_human":false}],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","evidence":["e_1"],"target":"AGENTS.md#maeum","content":"Always X"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe(state, p, .None)?
             assert o == .Done { applied: 1, rejected: 0 }
         }
-        assert std.sys.Fs.read_text(std.path.join(h, "AGENTS.md"))? == "<!-- maum:begin -->\nAlways X\n<!-- maum:end -->\n"
-        assert maum.versions.current(state) == 1
-        let recs = maum.cycle.load_records(state)?
+        assert std.sys.Fs.read_text(std.path.join(h, "AGENTS.md"))? == "<!-- maeum:begin -->\nAlways X\n<!-- maeum:end -->\n"
+        assert maeum.versions.current(state) == 1
+        let recs = maeum.cycle.load_records(state)?
         assert recs[0].ingest_added == 1
         assert recs[0].outcomes.len() == 1
         assert recs[0].outcomes[0].id == "c_1_1"
@@ -194,24 +194,24 @@ test "breathe integration applies rule candidate" {
 
 test "breathe integration with failing check applies nothing" {
     provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Fixed } {
-        let td = std.r#test.TempDir.with_prefix("maum-cycle2")?
+        let td = std.r#test.TempDir.with_prefix("maeum-cycle2")?
         defer std.r#test.TempDir.close_quiet(move td)
         let root = std.r#test.TempDir.path(td).clone()
         let h = std.path.join(root, "harness")
         std.sys.Fs.make_dir_all(h)?
-        let state = std.path.join(root, ".maum")
-        let p = maum.policy.default_policy(h)
-        p.checks.push(maum.policy.CheckSpec { name: "boom", cmd: ["/bin/sh", "-c", "exit 3"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
-        maum.policy.write_policy(state, p)?
-        assert maum.versions.init(state, h, p, 0)
-        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","evidence":[],"target":"AGENTS.md#maum","content":"Always X"}]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe(state, p, .None)?
+        let state = std.path.join(root, ".maeum")
+        let p = maeum.policy.default_policy(h)
+        p.checks.push(maeum.policy.CheckSpec { name: "boom", cmd: ["/bin/sh", "-c", "exit 3"].to_vec(), metric_json: .None, must_not_regress: false, timeout_ms: 5000 })
+        maeum.policy.write_policy(state, p)?
+        assert maeum.versions.init(state, h, p, 0)
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","evidence":[],"target":"AGENTS.md#maeum","content":"Always X"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe(state, p, .None)?
             assert o == .Done { applied: 0, rejected: 1 }
         }
         assert !(std.sys.Fs.exists(std.path.join(h, "AGENTS.md")) catch { _ => false })
-        assert maum.versions.current(state) == 0
-        let recs = maum.cycle.load_records(state)?
+        assert maeum.versions.current(state) == 0
+        let recs = maeum.cycle.load_records(state)?
         assert recs[0].outcomes[0].status == "rejected"
         assert recs[0].outcomes[0].reason == "baseline_invalid"
     }
@@ -219,22 +219,22 @@ test "breathe integration with failing check applies nothing" {
 
 test "duplicate journal ops in one response are rejected" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
-        let p = maum.policy.default_policy("/h")
-        let _ = maum.journal.open("/s", 1, .Question, "existing", [], false, 0)?
-        provide { maum.thinker.Thinker.Fake(.None) } {
-            let _ = maum.cycle.breathe("/s", p, .None)?
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.journal.open("/s", 1, .Question, "existing", [], false, 0)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/s", p, .None)?
         }
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"resolve","id":"q_1_1","answer":"a","evidence":[]},{"op":"resolve","id":"q_1_1","answer":"b","evidence":[]}],"candidates":[]}"#
-        provide { maum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maum.cycle.breathe("/s", p, .None)?
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe("/s", p, .None)?
             let msg = match o {
                 .Failed { message } => message,
                 _ => "",
             }
             assert msg.contains("q_1_1")
         }
-        let js = maum.journal.list("/s")?
+        let js = maeum.journal.list("/s")?
         assert js[0].status == .Open
-        assert maum.cycle.load_records("/s")?[0].status == .PendingResponse
+        assert maeum.cycle.load_records("/s")?[0].status == .PendingResponse
     }
 }

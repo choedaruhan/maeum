@@ -1,4 +1,4 @@
-namespace maum.policy
+namespace maeum.policy
 
 @derive(std.Eq, std.Show)
 pub struct CheckSpec {
@@ -32,8 +32,8 @@ pub fn default_policy(harness_abs: str) -> Policy {
     Policy {
         harness: harness_abs.clone(),
         rule_file: "AGENTS.md",
-        rule_block: "maum",
-        skill_dir: "skills/maum",
+        rule_block: "maeum",
+        skill_dir: "skills/maeum",
         budgets: Budgets {
             max_candidates_per_cycle: 3,
             max_changed_bytes_per_cycle: 8192,
@@ -143,7 +143,7 @@ pub fn parse_policy(text: str) -> Option<Policy> {
         let sd = jfield(managed, "skill_dir")
         if !(sd is .Null) {
             let s = as_str(sd) ?? return .None
-            if !maum.paths.is_safe_rel(s) { return .None }
+            if !maeum.paths.is_safe_rel(s) { return .None }
             p.skill_dir = s
         }
     }

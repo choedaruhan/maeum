@@ -1,4 +1,4 @@
-namespace maum.response
+namespace maeum.response
 
 test "parse valid breathe response" {
     let text = r#"{"cycle":12,"mode":"breathe",
@@ -6,8 +6,8 @@ test "parse valid breathe response" {
         {"op":"open","kind":"question","text":"why?","evidence":["e_1"],"ask_human":true},
         {"op":"resolve","id":"q_2_1","answer":"done","evidence":[]}],
       "candidates":[
-        {"kind":"rule","id":"c_12_1","title":"t","rationale":"r","evidence":["e_1"],"target":"AGENTS.md#maum","content":"line1\nline2"}]}"#
-    let r = maum.response.parse_response(text, 12, .Breathe)
+        {"kind":"rule","id":"c_12_1","title":"t","rationale":"r","evidence":["e_1"],"target":"AGENTS.md#maeum","content":"line1\nline2"}]}"#
+    let r = maeum.response.parse_response(text, 12, .Breathe)
     assert r.is_ok()
     let resp = match r {
         .Ok(v) => v,
@@ -28,12 +28,12 @@ test "parse valid breathe response" {
     assert resp.candidates.len() == 1
     assert resp.candidates[0].kind == .Rule
     assert resp.candidates[0].id == "c_12_1"
-    assert resp.candidates[0].target == "AGENTS.md#maum"
+    assert resp.candidates[0].target == "AGENTS.md#maeum"
     assert resp.candidates[0].content == "line1\nline2"
 }
 
 test "empty journal and candidates default to empty" {
-    let r = maum.response.parse_response(r#"{"cycle":12,"mode":"breathe"}"#, 12, .Breathe)
+    let r = maeum.response.parse_response(r#"{"cycle":12,"mode":"breathe"}"#, 12, .Breathe)
     assert r.is_ok()
     let resp = match r {
         .Ok(v) => v,
@@ -44,49 +44,49 @@ test "empty journal and candidates default to empty" {
 }
 
 test "sleep allows only empty candidates" {
-    let ok = maum.response.parse_response(r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[]}"#, 3, .Sleep)
+    let ok = maeum.response.parse_response(r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[]}"#, 3, .Sleep)
     assert ok.is_ok()
-    let bad = maum.response.parse_response(r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[{"kind":"rule","id":"c_3_1","title":"t","rationale":"r","target":"AGENTS.md#maum","content":"x"}]}"#, 3, .Sleep)
+    let bad = maeum.response.parse_response(r#"{"cycle":3,"mode":"sleep","journal":[],"candidates":[{"kind":"rule","id":"c_3_1","title":"t","rationale":"r","target":"AGENTS.md#maeum","content":"x"}]}"#, 3, .Sleep)
     assert bad == .Err(.SleepHasCandidates)
 }
 
 test "cycle and mode mismatches" {
-    let a = maum.response.parse_response(r#"{"cycle":13,"mode":"breathe","journal":[],"candidates":[]}"#, 12, .Breathe)
+    let a = maeum.response.parse_response(r#"{"cycle":13,"mode":"breathe","journal":[],"candidates":[]}"#, 12, .Breathe)
     assert a == .Err(.CycleMismatch)
-    let b = maum.response.parse_response(r#"{"cycle":12,"mode":"sleep","journal":[],"candidates":[]}"#, 12, .Breathe)
+    let b = maeum.response.parse_response(r#"{"cycle":12,"mode":"sleep","journal":[],"candidates":[]}"#, 12, .Breathe)
     assert b == .Err(.ModeMismatch)
-    let c = maum.response.parse_response(r#"{"cycle":12,"mode":"brain","journal":[],"candidates":[]}"#, 12, .Breathe)
+    let c = maeum.response.parse_response(r#"{"cycle":12,"mode":"brain","journal":[],"candidates":[]}"#, 12, .Breathe)
     assert c == .Err(.ModeMismatch)
-    let d = maum.response.parse_response(r#"{"cycle":12,"mode":"breathe","journal":[],"candidates":[]}"#, 12, .Sleep)
+    let d = maeum.response.parse_response(r#"{"cycle":12,"mode":"breathe","journal":[],"candidates":[]}"#, 12, .Sleep)
     assert d == .Err(.ModeMismatch)
 }
 
 test "malformed response shapes" {
-    assert maum.response.parse_response("not json", 1, .Breathe) == .Err(.BadJson)
-    assert maum.response.parse_response("[]", 1, .Breathe) == .Err(.BadShape)
-    assert maum.response.parse_response(r#"{"cycle":1,"mode":"breathe","journal":"x"}"#, 1, .Breathe) == .Err(.BadShape)
-    assert maum.response.parse_response(r#"{"mode":"breathe"}"#, 1, .Breathe) == .Err(.BadShape)
-    assert maum.response.parse_response(r#"{"cycle":1,"journal":[]}"#, 1, .Breathe) == .Err(.BadShape)
+    assert maeum.response.parse_response("not json", 1, .Breathe) == .Err(.BadJson)
+    assert maeum.response.parse_response("[]", 1, .Breathe) == .Err(.BadShape)
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","journal":"x"}"#, 1, .Breathe) == .Err(.BadShape)
+    assert maeum.response.parse_response(r#"{"mode":"breathe"}"#, 1, .Breathe) == .Err(.BadShape)
+    assert maeum.response.parse_response(r#"{"cycle":1,"journal":[]}"#, 1, .Breathe) == .Err(.BadShape)
 }
 
 test "bad journal ops" {
     let missing_kind = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","text":"x"}]}"#
-    assert maum.response.parse_response(missing_kind, 1, .Breathe) == .Err(.BadJournalOp)
+    assert maeum.response.parse_response(missing_kind, 1, .Breathe) == .Err(.BadJournalOp)
     let bogus_kind = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"open","kind":"bogus","text":"x"}]}"#
-    assert maum.response.parse_response(bogus_kind, 1, .Breathe) == .Err(.BadJournalOp)
+    assert maeum.response.parse_response(bogus_kind, 1, .Breathe) == .Err(.BadJournalOp)
     let no_id = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"resolve","answer":"a"}]}"#
-    assert maum.response.parse_response(no_id, 1, .Breathe) == .Err(.BadJournalOp)
+    assert maeum.response.parse_response(no_id, 1, .Breathe) == .Err(.BadJournalOp)
     let no_reason = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"drop","id":"q_1_1"}]}"#
-    assert maum.response.parse_response(no_reason, 1, .Breathe) == .Err(.BadJournalOp)
+    assert maeum.response.parse_response(no_reason, 1, .Breathe) == .Err(.BadJournalOp)
     let unknown_op = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"explode","id":"q_1_1"}]}"#
-    assert maum.response.parse_response(unknown_op, 1, .Breathe) == .Err(.BadJournalOp)
+    assert maeum.response.parse_response(unknown_op, 1, .Breathe) == .Err(.BadJournalOp)
 }
 
 test "bad candidates" {
-    let missing_content = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","target":"AGENTS.md#maum"}]}"#
-    assert maum.response.parse_response(missing_content, 1, .Breathe) == .Err(.BadCandidate)
+    let missing_content = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","target":"AGENTS.md#maeum"}]}"#
+    assert maeum.response.parse_response(missing_content, 1, .Breathe) == .Err(.BadCandidate)
     let bogus_kind = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"bogus","id":"c_1_1","title":"t","rationale":"r","target":"x","content":"y"}]}"#
-    assert maum.response.parse_response(bogus_kind, 1, .Breathe) == .Err(.BadCandidate)
+    assert maeum.response.parse_response(bogus_kind, 1, .Breathe) == .Err(.BadCandidate)
     let missing_target = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[{"kind":"rule","id":"c_1_1","title":"t","rationale":"r","content":"y"}]}"#
-    assert maum.response.parse_response(missing_target, 1, .Breathe) == .Err(.BadCandidate)
+    assert maeum.response.parse_response(missing_target, 1, .Breathe) == .Err(.BadCandidate)
 }

@@ -1,27 +1,27 @@
-namespace maum.policy
+namespace maeum.policy
 
 test "kind string mappings" {
-    assert maum.model.entry_kind_str(.Question) == "question"
-    assert maum.model.entry_kind_str(.Lesson) == "lesson"
-    assert maum.model.parse_entry_kind("lesson") == .Some(.Lesson)
-    assert maum.model.parse_entry_kind("bogus").is_none()
-    assert maum.model.entry_status_str(.Answered) == "answered"
-    assert maum.model.parse_entry_status("dropped") == .Some(.Dropped)
-    assert maum.model.parse_entry_status("x").is_none()
-    assert maum.model.cycle_kind_str(.Sleep) == "sleep"
-    assert maum.model.parse_cycle_kind("breathe") == .Some(.Breathe)
-    assert maum.model.parse_cycle_kind("x").is_none()
-    assert maum.model.candidate_kind_str(.Rule) == "rule"
-    assert maum.model.parse_candidate_kind("skill") == .Some(.Skill)
-    assert maum.model.parse_candidate_kind("x").is_none()
+    assert maeum.model.entry_kind_str(.Question) == "question"
+    assert maeum.model.entry_kind_str(.Lesson) == "lesson"
+    assert maeum.model.parse_entry_kind("lesson") == .Some(.Lesson)
+    assert maeum.model.parse_entry_kind("bogus").is_none()
+    assert maeum.model.entry_status_str(.Answered) == "answered"
+    assert maeum.model.parse_entry_status("dropped") == .Some(.Dropped)
+    assert maeum.model.parse_entry_status("x").is_none()
+    assert maeum.model.cycle_kind_str(.Sleep) == "sleep"
+    assert maeum.model.parse_cycle_kind("breathe") == .Some(.Breathe)
+    assert maeum.model.parse_cycle_kind("x").is_none()
+    assert maeum.model.candidate_kind_str(.Rule) == "rule"
+    assert maeum.model.parse_candidate_kind("skill") == .Some(.Skill)
+    assert maeum.model.parse_candidate_kind("x").is_none()
 }
 
 test "default policy values" {
-    let p = maum.policy.default_policy("/tmp/h")
+    let p = maeum.policy.default_policy("/tmp/h")
     assert p.harness == "/tmp/h"
     assert p.rule_file == "AGENTS.md"
-    assert p.rule_block == "maum"
-    assert p.skill_dir == "skills/maum"
+    assert p.rule_block == "maeum"
+    assert p.skill_dir == "skills/maeum"
     assert p.budgets.max_candidates_per_cycle == 3
     assert p.budgets.max_changed_bytes_per_cycle == 8192
     assert p.budgets.max_rule_lines == 80
@@ -31,14 +31,14 @@ test "default policy values" {
 }
 
 test "harness path join" {
-    let p = maum.policy.default_policy("/tmp/h")
-    assert maum.policy.harness_path(p, "AGENTS.md") == "/tmp/h/AGENTS.md"
+    let p = maeum.policy.default_policy("/tmp/h")
+    assert maeum.policy.harness_path(p, "AGENTS.md") == "/tmp/h/AGENTS.md"
 }
 
 test "parse full policy sample" {
     let sample = r#"{
       "harness": "/tmp/h",
-      "managed": { "rule": "AGENTS.md#maum", "skill_dir": "skills/maum" },
+      "managed": { "rule": "AGENTS.md#maeum", "skill_dir": "skills/maeum" },
       "budgets": { "max_candidates_per_cycle": 3, "max_changed_bytes_per_cycle": 8192, "max_rule_lines": 80 },
       "checks": [
         { "name": "byeol-eval", "cmd": ["byeol", "eval", "--set", "heldout-en"], "metric_json": "score", "must_not_regress": true, "timeout_ms": 120000 }
@@ -46,13 +46,13 @@ test "parse full policy sample" {
       "question_max_age_days": 14,
       "retain_cycles": 50
     }"#
-    let parsed = maum.policy.parse_policy(sample)
+    let parsed = maeum.policy.parse_policy(sample)
     assert parsed.is_some()
-    let p = parsed ?? maum.policy.default_policy("")
+    let p = parsed ?? maeum.policy.default_policy("")
     assert p.harness == "/tmp/h"
     assert p.rule_file == "AGENTS.md"
-    assert p.rule_block == "maum"
-    assert p.skill_dir == "skills/maum"
+    assert p.rule_block == "maeum"
+    assert p.skill_dir == "skills/maeum"
     assert p.checks.len() == 1
     assert p.checks[0].name == "byeol-eval"
     assert p.checks[0].cmd.len() == 4
@@ -63,27 +63,27 @@ test "parse full policy sample" {
 }
 
 test "parse partial policy fills defaults" {
-    let parsed = maum.policy.parse_policy(r#"{"budgets":{"max_rule_lines":10}}"#)
+    let parsed = maeum.policy.parse_policy(r#"{"budgets":{"max_rule_lines":10}}"#)
     assert parsed.is_some()
-    let p = parsed ?? maum.policy.default_policy("x")
+    let p = parsed ?? maeum.policy.default_policy("x")
     assert p.budgets.max_rule_lines == 10
     assert p.budgets.max_candidates_per_cycle == 3
     assert p.rule_file == "AGENTS.md"
-    assert p.skill_dir == "skills/maum"
+    assert p.skill_dir == "skills/maeum"
     assert p.checks.len() == 0
 }
 
 test "parse invalid policies" {
-    assert maum.policy.parse_policy("{not json").is_none()
-    assert maum.policy.parse_policy("[1,2]").is_none()
-    assert maum.policy.parse_policy(r#"{"managed":{"rule":"AGENTS.md"}}"#).is_none()
+    assert maeum.policy.parse_policy("{not json").is_none()
+    assert maeum.policy.parse_policy("[1,2]").is_none()
+    assert maeum.policy.parse_policy(r#"{"managed":{"rule":"AGENTS.md"}}"#).is_none()
 }
 
 test "policy roundtrip on memfs" {
     provide { std.sys.MemFs } {
-        let p = maum.policy.default_policy("/tmp/h")
-        maum.policy.write_policy("/s", p)?
-        assert maum.policy.load_policy("/s") == .Some(p)
-        assert maum.policy.load_policy("/missing").is_none()
+        let p = maeum.policy.default_policy("/tmp/h")
+        maeum.policy.write_policy("/s", p)?
+        assert maeum.policy.load_policy("/s") == .Some(p)
+        assert maeum.policy.load_policy("/missing").is_none()
     }
 }

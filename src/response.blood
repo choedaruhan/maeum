@@ -1,4 +1,4 @@
-namespace maum.response
+namespace maeum.response
 
 @derive(std.Eq, std.Copy, std.Show)
 pub enum ResponseError {
@@ -21,7 +21,7 @@ pub enum JournalOpKind {
 @derive(std.Eq, std.Show)
 pub struct JournalOp {
     pub op: JournalOpKind,
-    pub entry_kind: Option<maum.model.EntryKind>,
+    pub entry_kind: Option<maeum.model.EntryKind>,
     pub text: str,
     pub ask_human: bool,
     pub evidence: Vec<str>,
@@ -33,9 +33,9 @@ pub struct JournalOp {
 @derive(std.Eq, std.Show)
 pub struct Response {
     pub cycle: u64,
-    pub kind: maum.model.CycleKind,
+    pub kind: maeum.model.CycleKind,
     pub journal: Vec<JournalOp>,
-    pub candidates: Vec<maum.model.Candidate>,
+    pub candidates: Vec<maeum.model.Candidate>,
 }
 
 pub fn error_text(e: ResponseError) -> str {
@@ -52,35 +52,35 @@ pub fn error_text(e: ResponseError) -> str {
 
 priv fn evidence_or(v: std.json.Value, err: ResponseError) -> Result<Vec<str>, ResponseError> {
     if v is .Null { return .Ok(Vec.new()) }
-    match maum.jsonutil.as_str_vec(v) {
+    match maeum.jsonutil.as_str_vec(v) {
         .Some(xs) => .Ok(xs),
         .None => .Err(err),
     }
 }
 
 priv fn required_str(v: std.json.Value, key: str) -> Result<str, ResponseError> {
-    let got = maum.jsonutil.as_str(maum.jsonutil.field(v, key))
+    let got = maeum.jsonutil.as_str(maeum.jsonutil.field(v, key))
     if got is .None { return .Err(.BadShape) }
     .Ok(got ?? "")
 }
 
 priv fn parse_journal_op(v: std.json.Value) -> Result<JournalOp, ResponseError> {
     if !std.json.Value.is_object(v) { return .Err(.BadJournalOp) }
-    let op_s = maum.jsonutil.as_str(maum.jsonutil.field(v, "op"))
+    let op_s = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "op"))
     if op_s is .None { return .Err(.BadJournalOp) }
     let opname = op_s ?? ""
-    let ev = match evidence_or(maum.jsonutil.field(v, "evidence"), .BadJournalOp) {
+    let ev = match evidence_or(maeum.jsonutil.field(v, "evidence"), .BadJournalOp) {
         .Ok(xs) => xs,
         .Err(e) => return .Err(e),
     }
     if opname == "open" {
-        let k_opt = maum.model.parse_entry_kind(maum.jsonutil.as_str(maum.jsonutil.field(v, "kind")) ?? "")
+        let k_opt = maeum.model.parse_entry_kind(maeum.jsonutil.as_str(maeum.jsonutil.field(v, "kind")) ?? "")
         if k_opt is .None { return .Err(.BadJournalOp) }
         let kind = k_opt ?? .Question
-        let text_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "text"))
+        let text_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "text"))
         if text_opt is .None { return .Err(.BadJournalOp) }
         let text = text_opt ?? ""
-        let ah = maum.jsonutil.as_bool(maum.jsonutil.field(v, "ask_human")) ?? false
+        let ah = maeum.jsonutil.as_bool(maeum.jsonutil.field(v, "ask_human")) ?? false
         .Ok(JournalOp {
             op: .Open,
             entry_kind: .Some(kind),
@@ -92,11 +92,11 @@ priv fn parse_journal_op(v: std.json.Value) -> Result<JournalOp, ResponseError> 
             reason: .None,
         })
     } else if opname == "resolve" {
-        let id_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "id"))
+        let id_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id"))
         if id_opt is .None { return .Err(.BadJournalOp) }
         let id = id_opt ?? ""
         if id.len() == 0 { return .Err(.BadJournalOp) }
-        let ans_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "answer"))
+        let ans_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "answer"))
         if ans_opt is .None { return .Err(.BadJournalOp) }
         .Ok(JournalOp {
             op: .Resolve,
@@ -109,11 +109,11 @@ priv fn parse_journal_op(v: std.json.Value) -> Result<JournalOp, ResponseError> 
             reason: .None,
         })
     } else if opname == "drop" {
-        let id_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "id"))
+        let id_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id"))
         if id_opt is .None { return .Err(.BadJournalOp) }
         let id = id_opt ?? ""
         if id.len() == 0 { return .Err(.BadJournalOp) }
-        let r_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "reason"))
+        let r_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "reason"))
         if r_opt is .None { return .Err(.BadJournalOp) }
         .Ok(JournalOp {
             op: .Drop,
@@ -130,9 +130,9 @@ priv fn parse_journal_op(v: std.json.Value) -> Result<JournalOp, ResponseError> 
     }
 }
 
-priv fn parse_candidate(v: std.json.Value) -> Result<maum.model.Candidate, ResponseError> {
+priv fn parse_candidate(v: std.json.Value) -> Result<maeum.model.Candidate, ResponseError> {
     if !std.json.Value.is_object(v) { return .Err(.BadCandidate) }
-    let kind_opt = maum.model.parse_candidate_kind(maum.jsonutil.as_str(maum.jsonutil.field(v, "kind")) ?? "")
+    let kind_opt = maeum.model.parse_candidate_kind(maeum.jsonutil.as_str(maeum.jsonutil.field(v, "kind")) ?? "")
     if kind_opt is .None { return .Err(.BadCandidate) }
     let kind = kind_opt ?? .Rule
     let id = match required_str(v, "id") { .Ok(x) => x, .Err(_) => return .Err(.BadCandidate) }
@@ -140,33 +140,33 @@ priv fn parse_candidate(v: std.json.Value) -> Result<maum.model.Candidate, Respo
     let rationale = match required_str(v, "rationale") { .Ok(x) => x, .Err(_) => return .Err(.BadCandidate) }
     let target = match required_str(v, "target") { .Ok(x) => x, .Err(_) => return .Err(.BadCandidate) }
     let content = match required_str(v, "content") { .Ok(x) => x, .Err(_) => return .Err(.BadCandidate) }
-    let ev = match evidence_or(maum.jsonutil.field(v, "evidence"), .BadCandidate) {
+    let ev = match evidence_or(maeum.jsonutil.field(v, "evidence"), .BadCandidate) {
         .Ok(xs) => xs,
         .Err(e) => return .Err(e),
     }
-    .Ok(maum.model.Candidate { id, kind, title, rationale, evidence: ev, target, content })
+    .Ok(maeum.model.Candidate { id, kind, title, rationale, evidence: ev, target, content })
 }
 
-pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maum.model.CycleKind) -> Result<Response, ResponseError> {
-    let pv = maum.jsonutil.parse(text)
+pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maeum.model.CycleKind) -> Result<Response, ResponseError> {
+    let pv = maeum.jsonutil.parse(text)
     if pv is .None { return .Err(.BadJson) }
     let v = pv ?? std.json.Value.Null
     if !std.json.Value.is_object(v) { return .Err(.BadShape) }
 
-    let cyc_opt = maum.jsonutil.as_u64(maum.jsonutil.field(v, "cycle"))
+    let cyc_opt = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "cycle"))
     if cyc_opt is .None { return .Err(.BadShape) }
     let cyc = cyc_opt ?? 0
     if cyc != expected_cycle { return .Err(.CycleMismatch) }
 
-    let mode_opt = maum.jsonutil.as_str(maum.jsonutil.field(v, "mode"))
+    let mode_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "mode"))
     if mode_opt is .None { return .Err(.BadShape) }
-    let kind_opt = maum.model.parse_cycle_kind(mode_opt ?? "")
+    let kind_opt = maeum.model.parse_cycle_kind(mode_opt ?? "")
     if kind_opt is .None { return .Err(.ModeMismatch) }
     let kind = kind_opt ?? .Breathe
     if kind != expected_kind { return .Err(.ModeMismatch) }
 
     let journal: Vec<JournalOp> = Vec.new()
-    let jv = maum.jsonutil.field(v, "journal")
+    let jv = maeum.jsonutil.field(v, "journal")
     if !(jv is .Null) {
         match jv {
             .List { items } => {
@@ -182,8 +182,8 @@ pub fn parse_response(text: str, expected_cycle: u64, expected_kind: maum.model.
         }
     }
 
-    let candidates: Vec<maum.model.Candidate> = Vec.new()
-    let cv = maum.jsonutil.field(v, "candidates")
+    let candidates: Vec<maeum.model.Candidate> = Vec.new()
+    let cv = maeum.jsonutil.field(v, "candidates")
     if !(cv is .Null) {
         match cv {
             .List { items } => {

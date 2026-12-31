@@ -1,4 +1,4 @@
-namespace maum.model
+namespace maeum.model
 
 @derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
