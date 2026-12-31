@@ -1,0 +1,67 @@
+namespace maeum.learn
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Material {
+    pub path: str,
+    pub name: str,
+    pub content: str,
+}
+
+priv fn base_name(p: str) -> str {
+    let n = p.len()
+    if n == 0 { return "".clone() }
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if p.byte(i) == '/' { cut = i + 1 }
+        i += 1
+    }
+    p[cut..n].clone()
+}
+
+priv fn walk_files(root: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(root) catch { _ => return }
+    for e in entries {
+        if e.kind is .File {
+            if e.name.ends_with(".md") {
+                let full = std.path.join(root, e.name)
+                if !out.contains(full) { out.push(full) }
+            }
+        } else if e.kind is .Dir {
+            if depth + 1 <= 6 {
+                if !e.name.starts_with(".") && e.name != "node_modules" {
+                    walk_files(std.path.join(root, e.name), depth + 1, mut out)
+                }
+            }
+        }
+    }
+}
+
+pub fn collect(paths: [str], max_files: u64, max_bytes: u64) -> Result<Vec<Material>, str> needs { std.sys.Fs } {
+    let files: Vec<str> = Vec.new()
+    for p in paths {
+        let st = std.sys.Fs.stat(p) catch { _ => return .Err("path not found: ${p}") }
+        match st.kind {
+            .File => {
+                if !files.contains(p) { files.push(p.clone()) }
+            }
+            .Dir => walk_files(p, 1, mut files),
+            _ => {}
+        }
+    }
+    if files.len() == 0 { return .Err("no markdown files found") }
+    if files.len() > max_files { return .Err("too many files: ${files.len()} > ${max_files}") }
+    files.sort()
+    let out: Vec<Material> = Vec.new()
+    let total: u64 = 0
+    for f in files {
+        let bytes = std.sys.Fs.read(f) catch { _ => return .Err("cannot read: ${f}") }
+        let text: Option<str> = try std.bytes.to_str(bytes)
+        if text is .None { return .Err("not utf-8: ${f}") }
+        let content = text ?? ""
+        total += content.len()
+        out.push(Material { path: f.clone(), name: base_name(f), content })
+    }
+    if total > max_bytes { return .Err("too many bytes: ${total} > ${max_bytes}") }
+    .Ok(out)
+}

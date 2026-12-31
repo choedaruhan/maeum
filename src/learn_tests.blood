@@ -1,0 +1,83 @@
+namespace maeum.learn
+
+priv fn must_ok(move r: Result<Vec<maeum.learn.Material>, str>) -> Vec<maeum.learn.Material> {
+    match r {
+        .Ok(v) => v,
+        .Err(e) => {
+            assert e == ""
+            Vec.new()
+        }
+    }
+}
+
+test "collect single file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/in")?
+        std.sys.write_text("/in/a.md", "# A\nbody")?
+        let m = must_ok(maeum.learn.collect(["/in/a.md"], 20, 65536))
+        assert m.len() == 1
+        assert m[0].path == "/in/a.md"
+        assert m[0].name == "a.md"
+        assert m[0].content == "# A\nbody"
+    }
+}
+
+test "collect walks directories with depth and filters" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/sub")?
+        std.sys.Fs.make_dir_all("/d/.hidden")?
+        std.sys.Fs.make_dir_all("/d/node_modules")?
+        std.sys.Fs.make_dir_all("/d/1/2/3/4/5/6")?
+        std.sys.write_text("/d/b.md", "B")?
+        std.sys.write_text("/d/sub/a.md", "A")?
+        std.sys.write_text("/d/notes.txt", "N")?
+        std.sys.write_text("/d/.hidden/x.md", "X")?
+        std.sys.write_text("/d/node_modules/y.md", "Y")?
+        std.sys.write_text("/d/1/2/3/4/5/6/z.md", "Z")?
+        let m = must_ok(maeum.learn.collect(["/d"], 20, 65536))
+        assert m.len() == 2
+        assert m[0].path == "/d/b.md"
+        assert m[1].path == "/d/sub/a.md"
+        assert m[1].content == "A"
+    }
+}
+
+test "collect explicit non-markdown and dedupes" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.write_text("/d/notes.txt", "N")?
+        std.sys.write_text("/d/b.md", "B")?
+        let m = must_ok(maeum.learn.collect(["/d/notes.txt"], 20, 65536))
+        assert m.len() == 1
+        assert m[0].name == "notes.txt"
+        let m2 = must_ok(maeum.learn.collect(["/d/b.md", "/d/b.md"], 20, 65536))
+        assert m2.len() == 1
+    }
+}
+
+test "collect enforces budgets and missing paths" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.write_text("/d/a.md", "12345")?
+        std.sys.write_text("/d/b.md", "12345")?
+        std.sys.write_text("/d/c.md", "12345")?
+        let too_many = maeum.learn.collect(["/d"], 2, 65536)
+        let tm = match too_many {
+            .Ok(_) => "".clone(),
+            .Err(e) => e,
+        }
+        assert tm.contains("too many files")
+        let too_big = maeum.learn.collect(["/d"], 20, 10)
+        let tb = match too_big {
+            .Ok(_) => "".clone(),
+            .Err(e) => e,
+        }
+        assert tb.contains("too many bytes")
+        let missing = maeum.learn.collect(["/nope.md"], 20, 65536)
+        let ms = match missing {
+            .Ok(_) => "".clone(),
+            .Err(e) => e,
+        }
+        assert ms.contains("path not found")
+    }
+}
