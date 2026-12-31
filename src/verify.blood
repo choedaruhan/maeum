@@ -1,0 +1,132 @@
+namespace soom.verify
+
+@derive(std.Eq, std.Show)
+pub struct CheckOutcome {
+    pub name: str,
+    pub ok: bool,
+    pub metric: Option<f64>,
+    pub exit_code: Option<u64>,
+    pub timed_out: bool,
+    pub stderr_tail: str,
+}
+
+priv fn tail_200(s: str) -> str {
+    if s.len() <= 200 { return s.clone() }
+    let start = s.floor_char_boundary(s.len() - 200)
+    s[start..s.len()].clone()
+}
+
+pub fn judge_check(check: soom.policy.CheckSpec, exit_code: Option<u64>, timed_out: bool, stdout: str, stderr: str) -> CheckOutcome {
+    let ok = !timed_out && exit_code == .Some(0)
+    let metric: Option<f64> = .None
+    let final_ok = ok
+    match check.metric_json {
+        .Some(name) => {
+            let parsed = soom.jsonutil.parse(stdout.trim())
+            if parsed is .Some(v) {
+                if std.json.Value.is_object(v) {
+                    let m = soom.jsonutil.as_f64(soom.jsonutil.field(v, name))
+                    if m is .Some(x) {
+                        metric = .Some(x)
+                    } else {
+                        final_ok = false
+                    }
+                } else {
+                    final_ok = false
+                }
+            } else {
+                final_ok = false
+            }
+        }
+        .None => {}
+    }
+    CheckOutcome {
+        name: check.name.clone(),
+        ok: final_ok,
+        metric,
+        exit_code,
+        timed_out,
+        stderr_tail: tail_200(stderr),
+    }
+}
+
+pub fn run_checks(p: soom.policy.Policy, harness_dir: str) -> Vec<CheckOutcome> needs { std.sys.Process, std.sys.Env } {
+    let out: Vec<CheckOutcome> = Vec.new()
+    for check in p.checks {
+        if check.cmd.len() == 0 {
+            out.push(CheckOutcome {
+                name: check.name.clone(),
+                ok: false,
+                metric: .None,
+                exit_code: .None,
+                timed_out: false,
+                stderr_tail: "empty_command".clone(),
+            })
+            continue
+        }
+        let cmd = std.sys.command(check.cmd[0].clone())
+        let i: u64 = 1
+        while i < check.cmd.len() {
+            std.sys.arg(mut cmd, check.cmd[i].clone())
+            i += 1
+        }
+        std.sys.in_dir(mut cmd, harness_dir.clone())
+        std.sys.timeout(mut cmd, check.timeout_ms * 1_000_000)
+        let envs: Vec<str> = Vec.new()
+        for pair in std.sys.Env.vars() {
+            if pair.0 == "SOOM_HARNESS" { continue }
+            envs.push("${pair.0}=${pair.1}")
+        }
+        envs.push("SOOM_HARNESS=${harness_dir}")
+        cmd.env = .Some(envs)
+        let res: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
+        match res {
+            .Err(e) => {
+                let was_timeout = e.kind is .TimedOut
+                out.push(CheckOutcome {
+                    name: check.name.clone(),
+                    ok: false,
+                    metric: .None,
+                    exit_code: .None,
+                    timed_out: was_timeout,
+                    stderr_tail: if was_timeout { "timeout".clone() } else { "io_error".clone() },
+                })
+            }
+            .Ok(output) => {
+                let code: Option<u64> = match output.status {
+                    .Code { code } => .Some(code.to_u64()),
+                    _ => .None,
+                }
+                out.push(judge_check(check, code, output.timed_out, output.stdout.clone(), output.stderr.clone()))
+            }
+        }
+    }
+    out
+}
+
+pub fn passes(base: Vec<CheckOutcome>, cand: Vec<CheckOutcome>, p: soom.policy.Policy) -> Option<str> {
+    if p.checks.len() == 0 { return .Some("no_checks") }
+    if base.len() != p.checks.len() || cand.len() != p.checks.len() { return .Some("baseline_invalid") }
+    let i: u64 = 0
+    while i < p.checks.len() {
+        if !base[i].ok { return .Some("baseline_invalid") }
+        i += 1
+    }
+    let j: u64 = 0
+    while j < p.checks.len() {
+        if !cand[j].ok {
+            if cand[j].timed_out { return .Some("check_timeout") }
+            return .Some("check_failed")
+        }
+        if p.checks[j].must_not_regress && p.checks[j].metric_json is .Some(_) {
+            match (cand[j].metric, base[j].metric) {
+                (.Some(c), .Some(b)) => {
+                    if c < b { return .Some("metric_regressed") }
+                }
+                _ => return .Some("check_failed"),
+            }
+        }
+        j += 1
+    }
+    .None
+}
