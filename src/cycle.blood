@@ -1,0 +1,542 @@
+namespace soom.cycle
+
+@derive(std.Eq, std.Copy, std.Show)
+pub enum CycleStatus {
+    PendingResponse,
+    Done,
+    Failed,
+}
+
+pub struct CycleRecord {
+    pub seq: u64,
+    pub kind: soom.model.CycleKind,
+    pub status: CycleStatus,
+    pub created_at: u64,
+    pub updated_at: u64,
+    pub ingest_added: u64,
+    pub ingest_skipped: u64,
+    pub ingest_invalid: u64,
+    pub last_error: Option<str>,
+    pub outcomes: Vec<soom.verify.CandidateOutcome>,
+    pub applied: Vec<u64>,
+}
+
+@derive(std.Eq, std.Show)
+pub enum Outcome {
+    Pending { brief_path: str, response_path: str },
+    Done { applied: u64, rejected: u64 },
+    Failed { message: str },
+}
+
+@derive(std.Json)
+priv struct StoredOutcome {
+    id: str,
+    status: str,
+    reason: str,
+}
+
+@derive(std.Json)
+priv struct StoredCycle {
+    seq: u64,
+    kind: str,
+    status: str,
+    created_at: u64,
+    updated_at: u64,
+    ingest_added: u64,
+    ingest_skipped: u64,
+    ingest_invalid: u64,
+    last_error: Option<str>,
+    outcomes: Vec<StoredOutcome>,
+    applied: Vec<u64>,
+}
+
+@derive(std.Json)
+priv struct BriefSkill {
+    id: str,
+    content: str,
+}
+
+@derive(std.Json)
+priv struct BriefHarness {
+    root: str,
+    rule_file: str,
+    rule_block: str,
+    rule_body: Option<str>,
+    skills: Vec<BriefSkill>,
+}
+
+@derive(std.Json)
+priv struct BriefJournal {
+    open: Vec<soom.model.JournalEntry>,
+    ask_human: Vec<soom.model.JournalEntry>,
+}
+
+@derive(std.Json)
+priv struct BriefVersions {
+    current: u64,
+    recent_events: Vec<soom.versions.LedgerEvent>,
+}
+
+@derive(std.Json)
+priv struct BriefBudgets {
+    max_candidates_per_cycle: u64,
+    max_changed_bytes_per_cycle: u64,
+    max_rule_lines: u64,
+}
+
+@derive(std.Json)
+priv struct Brief {
+    schema: u64,
+    cycle: u64,
+    mode: str,
+    created_at: u64,
+    harness: BriefHarness,
+    events: Vec<std.json.Value>,
+    journal: BriefJournal,
+    versions: BriefVersions,
+    budgets: BriefBudgets,
+    instructions: str,
+}
+
+priv fn status_text(s: CycleStatus) -> str {
+    match s {
+        .PendingResponse => "pending_response",
+        .Done => "done",
+        .Failed => "failed",
+    }
+}
+
+priv fn parse_status(s: str) -> CycleStatus {
+    if s == "done" { .Done }
+    else if s == "failed" { .Failed }
+    else { .PendingResponse }
+}
+
+priv fn cycles_dir(state: str) -> str {
+    std.path.join(state, "cycles")
+}
+
+priv fn brief_abs(state: str, seq: u64) -> str {
+    std.path.join(state, "inbox/brief-${seq}.json")
+}
+
+priv fn response_abs(state: str, seq: u64) -> str {
+    std.path.join(state, "inbox/response-${seq}.json")
+}
+
+priv fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let bytes = std.sys.Fs.read(path) catch { _ => return .None }
+    let parsed: Option<str> = try std.bytes.to_str(bytes)
+    parsed
+}
+
+pub fn load_records(state: str) -> Vec<CycleRecord> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<CycleRecord> = Vec.new()
+    let dir = cycles_dir(state)
+    if !(std.sys.Fs.exists(dir) catch { _ => false }) { return out }
+    let entries = std.sys.Fs.list(dir)?
+    for e in entries {
+        if e.kind is .File && e.name.ends_with(".json") {
+            let text = read_text_opt(std.path.join(dir, e.name))
+            if text is .None { continue }
+            let dec: Result<StoredCycle, std.json.Bad> = try std.json.decode<StoredCycle>(text ?? "")
+            let s = match dec {
+                .Ok(v) => v,
+                .Err(_) => continue,
+            }
+            let outs: Vec<soom.verify.CandidateOutcome> = Vec.new()
+            for o in move s.outcomes {
+                outs.push(soom.verify.CandidateOutcome { id: o.id, status: o.status, reason: o.reason })
+            }
+            out.push(CycleRecord {
+                seq: s.seq,
+                kind: soom.model.parse_cycle_kind(s.kind) ?? .Breathe,
+                status: parse_status(s.status),
+                created_at: s.created_at,
+                updated_at: s.updated_at,
+                ingest_added: s.ingest_added,
+                ingest_skipped: s.ingest_skipped,
+                ingest_invalid: s.ingest_invalid,
+                last_error: s.last_error,
+                outcomes: outs,
+                applied: s.applied,
+            })
+        }
+    }
+    out.sort_by { (a: CycleRecord, b: CycleRecord) -> std.Ordering => a.seq.cmp(b.seq) }
+    out
+}
+
+pub fn next_seq(state: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let recs = load_records(state)?
+    let max: u64 = 0
+    for r in recs {
+        if r.seq > max { max = r.seq }
+    }
+    max + 1
+}
+
+pub fn save_record(state: str, r: CycleRecord) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = cycles_dir(state)
+    std.sys.Fs.make_dir_all(dir)?
+    let outs: Vec<StoredOutcome> = Vec.new()
+    for o in r.outcomes {
+        outs.push(StoredOutcome { id: o.id.clone(), status: o.status.clone(), reason: o.reason.clone() })
+    }
+    let sc = StoredCycle {
+        seq: r.seq,
+        kind: soom.model.cycle_kind_str(r.kind).clone(),
+        status: status_text(r.status).clone(),
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+        ingest_added: r.ingest_added,
+        ingest_skipped: r.ingest_skipped,
+        ingest_invalid: r.ingest_invalid,
+        last_error: r.last_error.clone(),
+        outcomes: outs,
+        applied: r.applied.clone(),
+    }
+    let text = std.json.encode<StoredCycle>(sc)
+    text.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(dir, "${r.seq}.json"), std.bytes.of_str(text))?
+}
+
+priv fn write_text_if_absent(path: str, text: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(path) catch { _ => false } { return }
+    let parent = std.path.parent(path) catch { _ => "" }
+    if parent.len() > 0 { std.sys.Fs.make_dir_all(parent)? }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?
+}
+
+priv fn copy_entry(e: soom.model.JournalEntry) -> soom.model.JournalEntry {
+    soom.model.JournalEntry {
+        id: e.id.clone(),
+        cycle: e.cycle,
+        kind: e.kind,
+        text: e.text.clone(),
+        evidence: e.evidence.clone(),
+        ask_human: e.ask_human,
+        status: e.status,
+        created_at: e.created_at,
+        resolved_cycle: e.resolved_cycle,
+        answer: e.answer.clone(),
+        drop_reason: e.drop_reason.clone(),
+    }
+}
+
+pub fn build_brief(state: str, p: soom.policy.Policy, r: CycleRecord, now_ns: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let rule_body: Option<str> = .None
+    let rf = std.path.join(p.harness, p.rule_file)
+    if std.sys.Fs.exists(rf) catch { _ => false } {
+        let parsed = read_text_opt(rf)
+        if parsed is .Some(text) {
+            match soom.rule.block_state(text) {
+                .Present { body } => { rule_body = .Some(body.clone()) }
+                _ => {}
+            }
+        }
+    }
+
+    let skills: Vec<BriefSkill> = Vec.new()
+    let sd = std.path.join(p.harness, p.skill_dir)
+    if std.sys.Fs.exists(sd) catch { _ => false } {
+        let entries = std.sys.Fs.list(sd)?
+        entries.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> std.Ordering => a.name.cmp(b.name) }
+        for e in entries {
+            if e.kind is .Dir {
+                let content = read_text_opt(std.path.join(sd, std.path.join(e.name, "SKILL.md"))) ?? ""
+                skills.push(BriefSkill { id: e.name.clone(), content })
+            }
+        }
+    }
+
+    let evs_all = soom.events.load_all(state)?
+    let evs_recent = soom.events.recent(evs_all, 50)
+    let evs: Vec<std.json.Value> = Vec.new()
+    for e in evs_recent {
+        evs.push(e.value.clone())
+    }
+
+    let open: Vec<soom.model.JournalEntry> = Vec.new()
+    let ask_human: Vec<soom.model.JournalEntry> = Vec.new()
+    for e in soom.journal.list(state)? {
+        if e.status is .Open {
+            open.push(copy_entry(e))
+            if e.ask_human {
+                ask_human.push(copy_entry(e))
+            }
+        }
+    }
+
+    let ledger = soom.versions.read_ledger(state)
+    let recent_events: Vec<soom.versions.LedgerEvent> = Vec.new()
+    let ln = ledger.events.len()
+    let start = if ln > 10 { ln - 10 } else { 0 }
+    let li = start
+    while li < ln {
+        let ev = ledger.events[li]
+        recent_events.push(soom.versions.LedgerEvent { op: ev.op.clone(), seq: ev.seq, at: ev.at })
+        li += 1
+    }
+
+    let mode = soom.model.cycle_kind_str(r.kind).clone()
+    let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}]}. Rule target is \"AGENTS.md#soom\"; skill target is \"skills/soom/<id>/SKILL.md\". Sleep responses must have an empty candidates array."
+    let brief = Brief {
+        schema: 1,
+        cycle: r.seq,
+        mode,
+        created_at: now_ns,
+        harness: BriefHarness {
+            root: p.harness.clone(),
+            rule_file: p.rule_file.clone(),
+            rule_block: p.rule_block.clone(),
+            rule_body,
+            skills,
+        },
+        events: evs,
+        journal: BriefJournal { open, ask_human },
+        versions: BriefVersions { current: ledger.current, recent_events },
+        budgets: BriefBudgets {
+            max_candidates_per_cycle: p.budgets.max_candidates_per_cycle,
+            max_changed_bytes_per_cycle: p.budgets.max_changed_bytes_per_cycle,
+            max_rule_lines: p.budgets.max_rule_lines,
+        },
+        instructions,
+    }
+    let text = std.json.encode<Brief>(brief)
+    text.push("\n")
+    text
+}
+
+priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<soom.response.JournalOp>, now: u64) -> Result<(), str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let open_ids: std.Set<str> = std.Set.new()
+    for e in soom.journal.list(state)? {
+        if e.status is .Open { let _ = open_ids.insert(e.id.clone()) }
+    }
+    for op in ops {
+        let is_ref = (op.op is .Resolve) || (op.op is .Drop)
+        if is_ref {
+            let id = match op.target_id { .Some(x) => x, .None => "" }
+            if !open_ids.contains(id) { return .Err("journal_unknown_id: ${id}") }
+        }
+    }
+    for op in ops {
+        match op.op {
+            .Open => {
+                let kind = op.entry_kind ?? .Question
+                let _ = soom.journal.open(state, seq, kind, op.text, op.evidence, op.ask_human, now)?
+            }
+            .Resolve => {
+                let id = match op.target_id { .Some(x) => x, .None => "" }
+                let ans = match op.answer { .Some(x) => x.clone(), .None => "".clone() }
+                let _ = soom.journal.resolve(state, id, ans, op.evidence, seq, now)?
+            }
+            .Drop => {
+                let id = match op.target_id { .Some(x) => x, .None => "" }
+                let reason = match op.reason { .Some(x) => x.clone(), .None => "".clone() }
+                let _ = soom.journal.drop(state, id, reason, seq, now)?
+            }
+        }
+    }
+    .Ok(())
+}
+
+pub fn breathe(state: str, p: soom.policy.Policy, extra_events: Option<str>) -> Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, soom.thinker.Thinker } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    let records = load_records(state)?
+    let pending: Option<CycleRecord> = .None
+    for r in move records {
+        if r.kind is .Breathe && r.status is .PendingResponse {
+            pending = .Some(r)
+        }
+    }
+    let rec: CycleRecord = match pending {
+        .Some(r) => r,
+        .None => {
+            let seq = next_seq(state)?
+            let ing = soom.events.ingest(state, extra_events, seq, now)?
+            let r = CycleRecord {
+                seq,
+                kind: .Breathe,
+                status: .PendingResponse,
+                created_at: now,
+                updated_at: now,
+                ingest_added: ing.added,
+                ingest_skipped: ing.skipped,
+                ingest_invalid: ing.invalid,
+                last_error: .None,
+                outcomes: Vec.new(),
+                applied: Vec.new(),
+            }
+            let bj = build_brief(state, p, r, now)?
+            write_text_if_absent(brief_abs(state, seq), bj)?
+            save_record(state, r)?
+            r
+        }
+    }
+    let bpath = brief_abs(state, rec.seq)
+    let rpath = response_abs(state, rec.seq)
+    let bjson = read_text_opt(bpath) ?? ""
+    let got = soom.thinker.Thinker.think(bpath.clone(), rpath.clone(), bjson)
+    if got is .None {
+        return .Pending { brief_path: bpath, response_path: rpath }
+    }
+    let parsed = soom.response.parse_response(got ?? "", rec.seq, .Breathe)
+    let resp = match parsed {
+        .Ok(v) => v,
+        .Err(e) => {
+            let r = rec
+            let et = soom.response.error_text(e)
+            r.last_error = .Some(et.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: "invalid response: ${et}" }
+        }
+    }
+    let journal_ops = resp.journal
+    let cands = resp.candidates
+    match apply_journal_ops(state, rec.seq, journal_ops, now)? {
+        .Ok(_) => {}
+        .Err(msg) => {
+            let r = rec
+            r.last_error = .Some(msg.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: msg }
+        }
+    }
+    for c in cands {
+        if soom.candidates.valid_id(c.id) {
+            soom.candidates.quarantine(state, rec.seq, c, p)?
+        }
+    }
+    let sel = soom.verify.select(state, p, rec.seq, cands)?
+    let outcomes = sel.outcomes
+    let accepted = sel.accepted
+    let r = rec
+    r.outcomes = outcomes
+    for c in accepted {
+        match soom.versions.apply_one(state, p.harness, p, c, now) {
+            .Some(v) => r.applied.push(v),
+            .None => {
+                let k: u64 = 0
+                while k < r.outcomes.len() {
+                    if r.outcomes[k].id == c.id {
+                        r.outcomes[k].status = "rejected".clone()
+                        r.outcomes[k].reason = "apply_failed".clone()
+                    }
+                    k += 1
+                }
+                let et = "apply_failed: ${c.id}"
+                r.last_error = .Some(et.clone())
+                r.updated_at = std.sys.Clock.now()
+                r.status = .Failed
+                save_record(state, r)?
+                return .Failed { message: et }
+            }
+        }
+    }
+    let rejected: u64 = 0
+    for o in r.outcomes {
+        if o.status != "applied" { rejected += 1 }
+    }
+    let applied = r.applied.len()
+    r.status = .Done
+    r.updated_at = std.sys.Clock.now()
+    save_record(state, r)?
+    .Done { applied, rejected }
+}
+
+priv fn prune_quarantine(state: str, retain_cycles: u64, seq: u64) needs { std.sys.Fs } {
+    let qdir = std.path.join(state, "quarantine")
+    if !(std.sys.Fs.exists(qdir) catch { _ => false }) { return }
+    let entries = std.sys.Fs.list(qdir) catch { _ => return }
+    for e in entries {
+        if e.kind is .Dir {
+            let dir = std.path.join(qdir, e.name)
+            let mtext = read_text_opt(std.path.join(dir, "manifest.json"))
+            if mtext is .Some(text) {
+                let pv = soom.jsonutil.parse(text)
+                if pv is .Some(obj) {
+                    let cyc = soom.jsonutil.as_u64(soom.jsonutil.field(obj, "cycle")) ?? 0
+                    if cyc + retain_cycles <= seq {
+                        let _: bool = try { std.sys.Fs.remove_tree(dir)?; true } catch { _ => false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn sleep(state: str, p: soom.policy.Policy) -> Outcome needs { std.sys.Fs, std.sys.Clock, soom.thinker.Thinker } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    let records = load_records(state)?
+    let pending: Option<CycleRecord> = .None
+    for r in move records {
+        if r.kind is .Sleep && r.status is .PendingResponse {
+            pending = .Some(r)
+        }
+    }
+    let rec: CycleRecord = match pending {
+        .Some(r) => r,
+        .None => {
+            let seq = next_seq(state)?
+            let _ = soom.journal.prune_stale(state, p.question_max_age_days * 86_400_000_000_000, seq, now)?
+            let _ = soom.events.prune(state, p.retain_cycles, seq)?
+            prune_quarantine(state, p.retain_cycles, seq)
+            let r = CycleRecord {
+                seq,
+                kind: .Sleep,
+                status: .PendingResponse,
+                created_at: now,
+                updated_at: now,
+                ingest_added: 0,
+                ingest_skipped: 0,
+                ingest_invalid: 0,
+                last_error: .None,
+                outcomes: Vec.new(),
+                applied: Vec.new(),
+            }
+            let bj = build_brief(state, p, r, now)?
+            write_text_if_absent(brief_abs(state, seq), bj)?
+            save_record(state, r)?
+            r
+        }
+    }
+    let bpath = brief_abs(state, rec.seq)
+    let rpath = response_abs(state, rec.seq)
+    let bjson = read_text_opt(bpath) ?? ""
+    let got = soom.thinker.Thinker.think(bpath.clone(), rpath.clone(), bjson)
+    if got is .None {
+        return .Pending { brief_path: bpath, response_path: rpath }
+    }
+    let parsed = soom.response.parse_response(got ?? "", rec.seq, .Sleep)
+    let resp = match parsed {
+        .Ok(v) => v,
+        .Err(e) => {
+            let r = rec
+            let et = soom.response.error_text(e)
+            r.last_error = .Some(et.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: "invalid response: ${et}" }
+        }
+    }
+    let journal_ops = resp.journal
+    match apply_journal_ops(state, rec.seq, journal_ops, now)? {
+        .Ok(_) => {}
+        .Err(msg) => {
+            let r = rec
+            r.last_error = .Some(msg.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: msg }
+        }
+    }
+    let r = rec
+    r.status = .Done
+    r.updated_at = std.sys.Clock.now()
+    save_record(state, r)?
+    .Done { applied: 0, rejected: 0 }
+}

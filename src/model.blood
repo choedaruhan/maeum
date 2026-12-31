@@ -1,9 +1,9 @@
 namespace soom.model
 
-@derive(std.Eq, std.Copy, std.Show)
+@derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
 
-@derive(std.Eq, std.Copy, std.Show)
+@derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryStatus { Open, Answered, Dropped }
 
 @derive(std.Eq, std.Copy, std.Show)
@@ -12,7 +12,7 @@ pub enum CycleKind { Breathe, Sleep }
 @derive(std.Eq, std.Copy, std.Show)
 pub enum CandidateKind { Rule, Skill }
 
-@derive(std.Eq, std.Show)
+@derive(std.Eq, std.Show, std.Json)
 pub struct JournalEntry {
     pub id: str,
     pub cycle: u64,
