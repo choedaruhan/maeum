@@ -169,3 +169,88 @@ test "usage errors exit 2" {
         assert maeum.cli.run(["maeum", "init", "--harness", "rel/h"].to_vec()) == 2
     }
 }
+
+test "status reports seed count" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "status"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("seeds: 0")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "status", "--json"].to_vec()) == 0
+        let j0 = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(j0, "seeds")) ?? 99) == 0
+        let _ = maeum.memory.store("/st", "T", "B", "learn", 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "status"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("seeds: 1")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "status", "--json"].to_vec()) == 0
+        let j1 = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(j1, "seeds")) ?? 99) == 1
+    }
+}
+
+test "learn command argument rules and resume" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test } {
+        set_env("/home", "/st")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+            assert maeum.cli.run(["maeum", "learn"].to_vec()) == 2
+            assert maeum.cli.run(["maeum", "learn", "/nope.md"].to_vec()) == 1
+            assert maeum.cycle.load_records("/st")?.len() == 0
+            std.sys.Fs.make_dir_all("/m")?
+            std.sys.write_text("/m/a.md", "A")?
+            std.sys.Stdio.Capture.clear_stdout()
+            assert maeum.cli.run(["maeum", "learn", "/m/a.md"].to_vec()) == 0
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("/st/inbox/response-1.json")
+            let rec = std.sys.Fs.read_text("/st/cycles/1.json")?
+            assert rec.contains("\"kind\":\"learn\"")
+            assert rec.contains("\"status\":\"pending_response\"")
+            assert maeum.cli.run(["maeum", "learn", "/m/a.md"].to_vec()) == 2
+        }
+        let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"B"}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            std.sys.Stdio.Capture.clear_stdout()
+            assert maeum.cli.run(["maeum", "learn"].to_vec()) == 0
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("learn done: stored 1")
+        }
+        assert maeum.memory.count("/st") == 1
+    }
+}
+
+test "recall and seeds commands" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "Dark mode", "contrast tips", "learn", 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "dark"].to_vec()) == 0
+        let o1 = std.sys.Stdio.Capture.stdout_text()?
+        assert o1.contains("[s_0001]")
+        assert o1.contains("Dark mode")
+        assert o1.contains("contrast tips")
+        assert maeum.memory.load_all("/st")?[0].hits == 1
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "--id", "s_0001"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("contrast tips")
+        assert maeum.memory.load_all("/st")?[0].hits == 2
+        assert maeum.cli.run(["maeum", "recall", "--id", "s_9999"].to_vec()) == 1
+        assert maeum.cli.run(["maeum", "recall"].to_vec()) == 2
+        assert maeum.cli.run(["maeum", "recall", "dark", "--limit", "abc"].to_vec()) == 2
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "zzz"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("no memories")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "seeds"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("[s_0001] Dark mode (hits 2)")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "seeds", "--json"].to_vec()) == 0
+        let arr = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        match arr {
+            .List { items } => assert items.len() == 1,
+            _ => assert false,
+        }
+    }
+}

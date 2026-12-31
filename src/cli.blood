@@ -15,6 +15,7 @@ priv struct StatusJson {
     ask_human: u64,
     pending: Option<PendingJson>,
     quarantine: u64,
+    seeds: u64,
 }
 
 priv fn out(s: str) needs { std.sys.Stdio } {
@@ -160,6 +161,7 @@ priv fn run_status(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
             pending = .Some(PendingJson { seq: r.seq, kind: maeum.model.cycle_kind_str(r.kind).clone() })
         }
     }
+    let seed_n = maeum.memory.count(state)
     let qcount: u64 = 0
     let qdir = std.path.join(state, "quarantine")
     let qentries = std.sys.Fs.list(qdir) catch { _ => Vec.new() }
@@ -175,6 +177,7 @@ priv fn run_status(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
             ask_human: ask_n,
             pending: match pending { .Some(pj) => .Some(PendingJson { seq: pj.seq, kind: pj.kind.clone() }), .None => .None },
             quarantine: qcount,
+            seeds: seed_n,
         }
         let text = std.json.encode<StatusJson>(sj)
         text.push("\n")
@@ -185,7 +188,7 @@ priv fn run_status(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
         .Some(pj) => "#${pj.seq} ${pj.kind}",
         .None => "none".clone(),
     }
-    let text = "harness: ${p.harness}\nversion: ${ledger.current} (next ${ledger.next_seq})\nopen questions: ${open_n} (ask human: ${ask_n})\npending cycle: ${pend_txt}\nquarantined: ${qcount}\n"
+    let text = "harness: ${p.harness}\nversion: ${ledger.current} (next ${ledger.next_seq})\nseeds: ${seed_n}\nopen questions: ${open_n} (ask human: ${ask_n})\npending cycle: ${pend_txt}\nquarantined: ${qcount}\n"
     out(text)
     0
 }
@@ -416,6 +419,176 @@ priv fn run_revert(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
     }
 }
 
+priv fn finish_learn(move res: Result<maeum.cycle.Outcome, std.sys.IoError>) -> u8 needs { std.sys.Stdio } {
+    match res {
+        .Err(e) => {
+            err("maeum: ${std.text.show(e)}")
+            1
+        }
+        .Ok(o) => match o {
+            .Pending { brief_path, response_path } => {
+                let _ = brief_path
+                out("response needed: ${response_path}\n")
+                0
+            }
+            .Learned { stored, forgotten } => {
+                out("learn done: stored ${stored}, forgotten ${forgotten}\n")
+                0
+            }
+            .Failed { message } => {
+                err("maeum: ${message}")
+                1
+            }
+            .Done { .. } => 0,
+        },
+    }
+}
+
+priv fn run_learn(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, maeum.thinker.Thinker } {
+    let paths: Vec<str> = Vec.new()
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a.starts_with("--") {
+            return usage("unknown argument: ${a}")
+        } else {
+            paths.push(a.clone())
+            i += 1
+        }
+    }
+    let pending = maeum.cycle.has_pending(state, .Learn)
+    if pending {
+        if paths.len() > 0 { return usage("learn cycle pending; run `maeum learn` to resume") }
+        let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, Vec.new())
+        return finish_learn(move res)
+    }
+    if paths.len() == 0 { return usage("learn needs at least one path") }
+    let mats = maeum.learn.collect(paths, p.learn_max_files, p.learn_max_bytes)
+    match mats {
+        .Err(msg) => {
+            err("maeum: ${msg}")
+            1
+        }
+        .Ok(m) => {
+            let res: Result<maeum.cycle.Outcome, std.sys.IoError> = try maeum.cycle.learn(state, p, m)
+            finish_learn(move res)
+        }
+    }
+}
+
+priv fn print_seed(s: maeum.memory.Seed) needs { std.sys.Stdio } {
+    out("[${s.id}] ${s.title} (hits ${s.hits})\n\n${s.body}\n\n")
+}
+
+priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let id_opt: Option<str> = .None
+    let query_opt: Option<str> = .None
+    let limit_opt: Option<u64> = .None
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--id" {
+            if i + 1 >= args.len() { return usage("--id needs a value") }
+            id_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--limit" {
+            if i + 1 >= args.len() { return usage("--limit needs a value") }
+            let parsed: Option<u64> = try std.num.parse_u64(args[i + 1])
+            if parsed is .None { return usage("--limit expects a number") }
+            limit_opt = parsed
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a.starts_with("--") {
+            return usage("unknown argument: ${a}")
+        } else if query_opt is .None {
+            query_opt = .Some(a.clone())
+            i += 1
+        } else {
+            return usage("unexpected argument: ${a}")
+        }
+    }
+    let now = std.sys.Clock.now()
+    match id_opt {
+        .Some(id) => {
+            if query_opt is .Some(_) { return usage("use either --id or a query") }
+            let r: Result<Option<maeum.memory.Seed>, std.sys.IoError> = try maeum.memory.get(state, id, now)
+            match r {
+                .Err(e) => {
+                    err("maeum: ${std.text.show(e)}")
+                    1
+                }
+                .Ok(.None) => {
+                    err("maeum: no seed ${id}")
+                    1
+                }
+                .Ok(.Some(s)) => {
+                    print_seed(s)
+                    0
+                }
+            }
+        }
+        .None => match query_opt {
+            .None => usage("recall needs a query or --id"),
+            .Some(q) => {
+                let lim = limit_opt ?? p.recall_default_limit
+                let r: Result<Vec<maeum.memory.Seed>, std.sys.IoError> = try maeum.memory.recall(state, q, lim, now)
+                match r {
+                    .Err(e) => {
+                        err("maeum: ${std.text.show(e)}")
+                        1
+                    }
+                    .Ok(list) => {
+                        if list.len() == 0 {
+                            out("no memories\n")
+                            return 0
+                        }
+                        for s in list {
+                            print_seed(s)
+                        }
+                        0
+                    }
+                }
+            }
+        },
+    }
+}
+
+priv fn run_seeds(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let json = false
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            json = true
+            i += 1
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else {
+            return usage("unknown argument: ${a}")
+        }
+    }
+    let all: Vec<maeum.memory.Seed> = maeum.memory.load_all(state) catch { _ => Vec.new() }
+    if json {
+        let text = std.json.encode<Vec<maeum.memory.Seed>>(all)
+        text.push("\n")
+        out(text)
+    } else {
+        for s in all {
+            out("[${s.id}] ${s.title} (hits ${s.hits})\n")
+        }
+    }
+    0
+}
+
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, maeum.thinker.Thinker } {
     if args.len() < 2 { return usage("missing command") }
     let cmd = args[1].clone()
@@ -436,6 +609,9 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     }
     if cmd == "status" { return run_status(args, state, p) }
     if cmd == "breathe" { return run_breathe(args, state, p) }
+    if cmd == "learn" { return run_learn(args, state, p) }
+    if cmd == "recall" { return run_recall(args, state, p) }
+    if cmd == "seeds" { return run_seeds(args, state, p) }
     if cmd == "journal" { return run_journal(args, state, p) }
     if cmd == "revert" { return run_revert(args, state, p) }
     if cmd == "sleep" { return run_sleep(args, state, p) }
