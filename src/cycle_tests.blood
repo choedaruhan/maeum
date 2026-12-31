@@ -216,3 +216,25 @@ test "breathe integration with failing check applies nothing" {
         assert recs[0].outcomes[0].reason == "baseline_invalid"
     }
 }
+
+test "duplicate journal ops in one response are rejected" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = soom.policy.default_policy("/h")
+        let _ = soom.journal.open("/s", 1, .Question, "existing", [], false, 0)?
+        provide { soom.thinker.Thinker.Fake(.None) } {
+            let _ = soom.cycle.breathe("/s", p, .None)?
+        }
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[{"op":"resolve","id":"q_1_1","answer":"a","evidence":[]},{"op":"resolve","id":"q_1_1","answer":"b","evidence":[]}],"candidates":[]}"#
+        provide { soom.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = soom.cycle.breathe("/s", p, .None)?
+            let msg = match o {
+                .Failed { message } => message,
+                _ => "",
+            }
+            assert msg.contains("q_1_1")
+        }
+        let js = soom.journal.list("/s")?
+        assert js[0].status == .Open
+        assert soom.cycle.load_records("/s")?[0].status == .PendingResponse
+    }
+}

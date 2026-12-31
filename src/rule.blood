@@ -91,8 +91,8 @@ pub fn strip_block(text: str) -> Option<str> {
             let out = text[0..begin_line].clone()
             out.push(text[cut_end..text.len()].clone())
             // The append format adds one blank separator line before the block; take it back
-            // when the block was the tail so revert restores the exact earlier text.
-            if out.ends_with("\n\n") {
+            // only when the block was the tail so revert restores the exact earlier text.
+            if cut_end == text.len() && out.ends_with("\n\n") {
                 let trimmed = out[0..out.len() - 1].clone()
                 return .Some(trimmed)
             }

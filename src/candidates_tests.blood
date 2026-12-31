@@ -104,3 +104,17 @@ test "quarantine writes manifest and files" {
         assert m2.contains("\"kind\":\"skill\"")
     }
 }
+
+test "quarantine never writes outside its directory" {
+    provide { std.sys.MemFs } {
+        let p = soom.policy.default_policy("/h")
+        let abs = mk("c_7_1", .Skill, "/evil.txt", "OWNED")
+        soom.candidates.quarantine("/s", 7, abs, p)?
+        assert !(std.sys.Fs.exists("/evil.txt") catch { _ => false })
+        let escape = mk("c_7_2", .Skill, "../../evil.txt", "OWNED")
+        soom.candidates.quarantine("/s", 7, escape, p)?
+        assert !(std.sys.Fs.exists("/s/evil.txt") catch { _ => false })
+        assert !(std.sys.Fs.exists("/s/quarantine/evil.txt") catch { _ => false })
+        assert !(std.sys.Fs.exists("/evil.txt") catch { _ => false })
+    }
+}

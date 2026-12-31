@@ -72,6 +72,9 @@ priv struct Manifest {
 }
 
 pub fn quarantine(state: str, cycle: u64, c: soom.model.Candidate, p: soom.policy.Policy) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let rel = if c.kind is .Rule { p.rule_file.clone() } else { c.target.clone() }
+    // Never let an untrusted target escape the quarantine directory.
+    if !soom.paths.is_safe_rel(rel) { return }
     let qdir = std.path.join(state, "quarantine")
     let dir = std.path.join(qdir, c.id)
     std.sys.Fs.make_dir_all(dir)?
@@ -88,7 +91,6 @@ pub fn quarantine(state: str, cycle: u64, c: soom.model.Candidate, p: soom.polic
     let mtext = std.json.encode<Manifest>(m)
     mtext.push("\n")
     std.sys.Fs.write_atomic(std.path.join(dir, "manifest.json"), std.bytes.of_str(mtext))?
-    let rel = if c.kind is .Rule { p.rule_file.clone() } else { c.target.clone() }
     let files_dir = std.path.join(dir, "files")
     let full = std.path.join(files_dir, rel)
     let parent = std.path.parent(full) catch { _ => "" }

@@ -58,6 +58,15 @@ priv fn default_harness() -> str needs { std.sys.Env } {
     }
 }
 
+priv fn flag_value(args: Vec<str>, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i + 1 < args.len() {
+        if args[i] == name { return .Some(args[i + 1].clone()) }
+        i += 1
+    }
+    .None
+}
+
 priv fn current_state() -> str needs { std.sys.Env } {
     match std.sys.Env.var_non_empty("SOOM_STATE") {
         .Some(s) => s.clone(),
@@ -80,6 +89,9 @@ priv fn run_init(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
     let harness = match harness_flag {
         .Some(h) => h,
         .None => default_harness(),
+    }
+    if harness.len() == 0 || !harness.starts_with("/") {
+        return usage("--harness must be an absolute path")
     }
     let state = match std.sys.Env.var_non_empty("SOOM_STATE") {
         .Some(s) => s.clone(),
@@ -400,7 +412,13 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if args.len() < 2 { return usage("missing command") }
     let cmd = args[1].clone()
     if cmd == "init" { return run_init(args) }
-    let state = current_state()
+    let state = match std.sys.Env.var_non_empty("SOOM_STATE") {
+        .Some(s) => s.clone(),
+        .None => match flag_value(args, "--harness") {
+            .Some(h) => std.path.join(h, ".soom"),
+            .None => std.path.join(default_harness(), ".soom"),
+        },
+    }
     let p = match soom.policy.load_policy(state) {
         .Some(v) => v,
         .None => {

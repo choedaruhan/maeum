@@ -314,11 +314,14 @@ priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<soom.response.JournalOp
     for e in soom.journal.list(state)? {
         if e.status is .Open { let _ = open_ids.insert(e.id.clone()) }
     }
+    let closed: std.Set<str> = std.Set.new()
     for op in ops {
         let is_ref = (op.op is .Resolve) || (op.op is .Drop)
         if is_ref {
             let id = match op.target_id { .Some(x) => x, .None => "" }
             if !open_ids.contains(id) { return .Err("journal_unknown_id: ${id}") }
+            if closed.contains(id) { return .Err("journal_duplicate_target: ${id}") }
+            let _ = closed.insert(id.clone())
         }
     }
     for op in ops {

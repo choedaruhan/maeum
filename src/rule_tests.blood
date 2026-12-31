@@ -27,6 +27,7 @@ test "strip block" {
     assert soom.rule.strip_block(with_human) == .Some("x\ny\n")
     assert soom.rule.strip_block("x\n") == .Some("x\n")
     assert soom.rule.strip_block("<!-- soom:begin -->\nB\n<!-- soom:end -->\n") == .Some("")
+    assert soom.rule.strip_block("x\n<!-- soom:begin -->\nB\n<!-- soom:end -->\ny\n\n") == .Some("x\ny\n\n")
     assert soom.rule.strip_block("<!-- soom:end -->\n").is_none()
 }
 

@@ -47,6 +47,17 @@ test "init creates state and status reports it" {
     }
 }
 
+test "custom harness is reachable with --harness and no SOOM_STATE" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "")
+        assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
+        assert soom.cli.run(["soom", "status", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert soom.cli.run(["soom", "breathe", "--harness", "/h"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("/h/.soom/inbox/response-1.json")
+    }
+}
+
 test "SOOM_STATE overrides state location" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, soom.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
@@ -154,5 +165,7 @@ test "usage errors exit 2" {
         assert soom.cli.run(["soom", "init", "--harness"].to_vec()) == 2
         // init with existing state keeps working (idempotent)
         assert soom.cli.run(["soom", "init", "--harness", "/h"].to_vec()) == 0
+        // init requires an absolute harness path
+        assert soom.cli.run(["soom", "init", "--harness", "rel/h"].to_vec()) == 2
     }
 }
