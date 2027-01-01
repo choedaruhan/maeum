@@ -786,7 +786,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
         }
     }
     snapshot_sleep(state, rec.seq)?
-    let _ = maeum.consolidate.maintain(state, now)?
+    let _ = maeum.consolidate.maintain(state, now, .Some(rec.seq))?
     match apply_journal_ops(state, rec.seq, journal_ops, now)? {
         .Ok(_) => {}
         .Err(msg) => {

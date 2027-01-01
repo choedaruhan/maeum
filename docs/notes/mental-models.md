@@ -56,7 +56,7 @@ LIDA의 인지 주기(perceive → attend → broadcast → retrieve/remember �
 | LIDA 주기 | 불교 | 마음 |
 | --- | --- | --- |
 | perceive | 전5식·촉 | `events` 수집 (드롭 파일·`events.record`, prediction_error 포함) |
-| attend | 작의·현저성 | **주의 경쟁**: importance → tone → hits → 최신성 + focus·열린 질문·최근 사건 질의(`memory.search`) → brief `seeds`/`attention` |
+| attend | 작의·현저성 | **주의 경쟁**: importance → tone → hits → 최신성 + focus·열린 질문·최근 사건 질의(`retrieval.search`) → brief `seeds`/`attention` |
 | broadcast | 전역 작업공간 | `inbox/brief-<n>.json`을 Thinker에게 방송 (전역 작업공간) |
 | remember | 상·사 | Thinker가 journal op·`seeds`(importance·tone·`cues` 인출 단서·`links` 연결)로 버릇 갱신 |
 | act | 행·사 | `candidates` → 격리(`quarantine`) → `checks` 선택 → `apply` (검증 통과만) |

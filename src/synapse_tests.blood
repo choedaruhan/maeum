@@ -101,7 +101,7 @@ test "consolidate maintenance persists decay and prunes" {
         maeum.memory.write_seed("/s", s2)?
         maeum.memory.write_seed("/s", s3)?
         let day = maeum.fixed.DAY_NS
-        let changed = maeum.consolidate.maintain("/s", 200 * day)?
+        let changed = maeum.consolidate.maintain("/s", 200 * day, .None)?
         assert changed == 1
         let after = maeum.memory.load_all("/s")?
         let w1 = after[0].links[0].weight_bp
