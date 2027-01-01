@@ -69,6 +69,12 @@ test "verify enforces paired ratchet gates" {
     assert !w.passed
     assert w.regressed == 1
     assert w.reason == "regressed_items"
+    let base_fail = mini_summary("c1", false, "familiar", "recollected", 5000)
+    let cand_ok = mini_summary("c1", true, "recollected", "recollected", 5000)
+    let st = match maeum.evalrun.verify(base_fail, cand_ok) { .Ok(v) => v, .Err(_) => return }
+    assert st.passed
+    assert st.improved == 1
+    assert st.new_failures == 0
     match maeum.evalrun.verify("bad", better) { .Err(e) => assert e == "bad baseline summary", .Ok(_) => assert false }
 }
 

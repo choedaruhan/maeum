@@ -440,7 +440,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
     let cov1 = cov[ranked_idx[0]]
     let is_miss = s1 < 4000 || (cov1 < 4000 && s1 < 7000)
     let status: Recognition = if is_miss { .Miss }
-        else if s1 >= 4500 && margin >= 11000 { .Recollected }
+        else if s1 >= 4500 && margin >= 10000 { .Recollected }
         else { .Familiar }
     if status is .Miss { return Retrieval { status: .Miss, margin_bp: margin, results: Vec.new(), activations: Vec.new() } }
     let cap = match status {

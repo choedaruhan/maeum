@@ -272,6 +272,10 @@ pub fn verify(baseline_text: str, candidate_text: str) -> Result<VerifyResult, s
                 } else if co.metric_bp < bo.metric_bp {
                     regressed += 1
                     delta += co.metric_bp.to_i64() - bo.metric_bp.to_i64()
+                } else if co.passed && !bo.passed {
+                    improved += 1
+                } else if bo.passed && !co.passed {
+                    regressed += 1
                 } else {
                     same += 1
                 }

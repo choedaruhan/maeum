@@ -182,7 +182,7 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   base-level activation (power-law recency from up to 8 `recent_recalls` + older hits) combined
   multiplicatively with importance/tone. Saturation uses `K_sat = 40000 + n*4000` for n seeds.
   Recognition states: `S1 < 4000bp` or (cue coverage `< 4000bp` and `S1 < 7000bp`) -> `miss`
-  (empty); `S1 >= 4500bp` and margin `S1/(S2+0.01) >= 1.10` -> `recollected` (top `min(limit,3)`);
+  (empty); `S1 >= 4500bp` and margin `S1/(S2+0.01) >= 1.00` -> `recollected` (top `min(limit,3)`);
   else `familiar` (top `min(limit,7)`). Cue coverage = share of content query tokens with at least
   one matching feature (`coverage_bp` in results). Results inferred only through spreading have
   `inferred: true`.
