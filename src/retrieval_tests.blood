@@ -228,3 +228,21 @@ test "recall with limit zero writes no recalled history" {
         assert !(std.sys.Fs.exists("/s/memory/history.jsonl") catch { _ => false })
     }
 }
+
+test "long queries over 64 token groups compute coverage without trapping" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "alpha", "body text", "learn", 1)?
+        let q = ""
+        let i: u64 = 0
+        while i < 70 {
+            q.push("w")
+            q.push(std.text.show(i))
+            q.push(" ")
+            i += 1
+        }
+        q.push("alpha")
+        let r = maeum.retrieval.retrieve("/s", q, 5, 10)?
+        let empty = r.results.len() == 0
+        assert empty || r.results[0].coverage_bp > 0
+    }
+}

@@ -264,11 +264,17 @@ pub fn retrieve_over(all: [maeum.memory.Seed], query: str, limit: u64, now_ns: u
     }
     let avg_len = if total_len / n > 0 { total_len / n } else { 1 }
 
+    let token_count: u64 = features[features.len() - 1].group + 1
+    let words: u64 = (token_count + 63) / 64
     let scores: Vec<u64> = Vec.new()
     let masks: Vec<u64> = Vec.new()
     i = 0
-    while i < n { scores.push(0); masks.push(0); i += 1 }
-    let token_count: u64 = features[features.len() - 1].group + 1
+    while i < n {
+        scores.push(0)
+        let w: u64 = 0
+        while w < words { masks.push(0); w += 1 }
+        i += 1
+    }
 
     let fi: u64 = 0
     while fi < features.len() {
@@ -293,7 +299,10 @@ pub fn retrieve_over(all: [maeum.memory.Seed], query: str, limit: u64, now_ns: u
                     + add_field_score(idf, f.weight, w_body, 10000, r_bp)
                 scores[i] = scores[i] + add
                 if add > 0 {
-                    if f.group < 63 { masks[i] = masks[i] | (1u64 << f.group) }
+                    let mw = f.group / 64
+                    let mb = f.group % 64
+                    let mpos = i * words + mw
+                    masks[mpos] = masks[mpos] | (1u64 << mb)
                 }
                 i += 1
             }
@@ -304,11 +313,12 @@ pub fn retrieve_over(all: [maeum.memory.Seed], query: str, limit: u64, now_ns: u
     let cov: Vec<u64> = Vec.new()
     i = 0
     while i < n {
-        let m0 = masks[i]
         let c: u64 = 0
         let t: u64 = 0
         while t < token_count {
-            if (m0 & (1u64 << t)) != 0 { c += 1 }
+            let tw = t / 64
+            let tb = t % 64
+            if (masks[i * words + tw] & (1u64 << tb)) != 0 { c += 1 }
             t += 1
         }
         cov.push(if token_count > 0 { (c * 10000) / token_count } else { 0 })
