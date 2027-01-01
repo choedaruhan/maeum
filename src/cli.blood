@@ -48,7 +48,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|seeds> [options]")
     2
 }
 

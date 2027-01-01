@@ -160,9 +160,15 @@ pub fn store_with_importance(state: str, title: str, body: str, source: str, imp
 
 pub fn store_full(state: str, title: str, body: str, source: str, importance: u64, tone: u64, now_ns: u64) -> Seed needs { std.sys.Fs } fails { std.sys.IoError } {
     let max: u64 = 0
-    for e in load_all(state)? {
-        let n = id_num(e.id)
-        if n > max { max = n }
+    let sdir = seeds_dir(state)
+    if std.sys.Fs.exists(sdir) catch { _ => false } {
+        let entries = std.sys.Fs.list(sdir)?
+        for e in entries {
+            if e.name.ends_with(".json") {
+                let n = id_num(e.name[0..e.name.len() - 5])
+                if n > max { max = n }
+            }
+        }
     }
     let fg = max_forgotten_id(state)
     let base = if fg > max { fg } else { max }
@@ -391,8 +397,8 @@ pub fn forget_excess(state: str, max_seeds: u64, protect: [str], now_ns: u64) ->
         let vi = victim ?? 0
         alive[vi] = false
         let s = all[vi]
-        std.sys.Fs.remove(std.path.join(seeds_dir(state), "${s.id}.json"))?
         append_forgotten(state, s, "", now_ns)?
+        std.sys.Fs.remove(std.path.join(seeds_dir(state), "${s.id}.json"))?
         forgotten += 1
         remaining -= 1
     }
@@ -489,8 +495,8 @@ pub fn forget_seed(state: str, id: str, reason: str, now_ns: u64) -> bool needs 
         .Err(_) => return false,
     }
     if s.id != id { return false }
-    std.sys.Fs.remove(path)?
     append_forgotten(state, s, reason, now_ns)?
+    std.sys.Fs.remove(path)?
     true
 }
 

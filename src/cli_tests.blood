@@ -157,7 +157,9 @@ test "usage errors exit 2" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
         set_env("/home", "/st")
         assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stderr()
         assert maeum.cli.run(["maeum", "bogus"].to_vec()) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("recall")
         assert maeum.cli.run(["maeum", "journal", "answer"].to_vec()) == 2
         assert maeum.cli.run(["maeum", "revert", "--to", "abc"].to_vec()) == 2
         assert maeum.cli.run(["maeum", "breathe", "--nope"].to_vec()) == 2

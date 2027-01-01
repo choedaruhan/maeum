@@ -316,3 +316,13 @@ test "tone surfaces caution and prefer seeds and is updatable" {
         assert maeum.memory.load_all("/s")?[0].tone == 2
     }
 }
+
+test "next id skips corrupt seed filenames" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/memory/seeds")?
+        std.sys.write_text("/s/memory/seeds/s_0099.json", "not json")?
+        let x = maeum.memory.store("/s", "after corrupt", "b", "learn", 1)?
+        assert x.id == "s_0100"
+        assert !maeum.memory.update_seed("/s", "s_0099", "t", "b", .None, .None)?
+    }
+}
