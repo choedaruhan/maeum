@@ -54,6 +54,12 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
   (자세한 규약은 [docs/agent-protocol.md](docs/agent-protocol.md)).
 - 검증을 통과한 후보만 반영되고, 반영된 것은 모두 `maeum revert`로 되돌릴 수 있다.
 
+## 기억은 공유되지 않는다
+
+마음의 **뼈대**(코드·문서·규약)는 누구나 같은 git 저장소를 공유하지만, **기억(씨앗·일지·버전 상태)은
+사람마다 경험이 다르므로** 저장소에 올리지 않는다. 상태는 `~/.maeum/`에만 있고(개인화된 원본),
+필요할 때 iCloud에 개인 백업만 한다. `.gitignore`의 `.maeum/`이 이를 막는다.
+
 ## Backup (iCloud)
 
 **맥 로컬이 원본**이다: 기억은 `~/.maeum/`(평문 JSON·JSONL), 뼈대는 `~/Code/maeum`. iCloud Drive에는

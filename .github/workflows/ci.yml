@@ -14,6 +14,12 @@ jobs:
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: No personal memory in git
+        run: |
+          if git ls-files | grep -E '(^|/)(\.maeum|memory/seeds|inbox/|journal/entries)|s_[0-9]{4}\.json$'; then
+            echo "personal memory files must not be tracked" >&2
+            exit 1
+          fi
       - name: Check
         run: blood check
       - name: Test
