@@ -829,3 +829,12 @@ test "sleep snapshots keep only the seven newest" {
         assert !(std.sys.Fs.exists("/s/snapshots/1") catch { _ => false })
     }
 }
+
+test "learn instruction asks for three-layer cues" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.cycle.breathe("/s", p, .None)?
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        assert brief.contains("3 layers")
+    }
+}

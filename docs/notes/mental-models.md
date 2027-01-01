@@ -63,7 +63,8 @@ LIDA의 인지 주기(perceive → attend → broadcast → retrieve/remember �
 | learn | 훈습 | `learn` 증류·`versions` 기록·`prediction_error` 사건 환류 → 다음 호흡의 perceive로 |
 | (수면) | 적정·수면 통합 | `sleep`: `seed_ops`(승격·병합·망각) + 메타인지 `calibration`(overrated/underrated) |
 
-- **ACT-R**: 선언적 조각 = 씨앗(활성도 ≈ importance·tone·hits·recency), 생산규칙 = 하네스 관리 블록·스킬, 버퍼 = brief.
+- **ACT-R**: 선언적 조각 = 씨앗, 활성도 = BM25 1차 점화 + 정규화 확산(PPR) + 기저 활성화(최근 인출·빈도·중요도·정서, 곱셈형), 생산규칙 = 하네스 관리 블록·스킬, 버퍼 = brief. 인출 결과는 `recollected`/`familiar`/`miss`(재인).
+- **헤브 학습·시냅스**: 씨앗 사이 `links`는 가중 시냅스(명시/학습) — 동시 인출 강화, 약한 공활성화, 지연 감쇠, 가지치기, 항상성(아웃고잉 합 상한). 버릇=훈습의 수학화.
 - **Soar 청킹**: `learn`이 자료를 씨앗으로 컴파일; 검증된 것만 `rule`로 체화(System 2 → System 1).
 - **상좌부 심로과정**: 한 호흡 = 접촉 → 전향 → 수령·추구 → 결정 → 자와나(후보·검증) → 등록(씨앗·버전).
 - **예측처리**: `checks` 기준선·결과가 예측오차로 환류(prediction_error 사건) → 다음 호흡의 고민·주의를 바꿈.

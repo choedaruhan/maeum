@@ -143,7 +143,7 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   Sleep briefs include `calibration`: `overrated` = core seeds (importance 3) never recalled
   (hits 0) — lower unless clearly fundamental; `underrated` = note seeds (importance 1) that were
   recalled (hits > 0) — consider promoting. Other modes carry empty lists.
-- Seed JSON: `{"id","title","body","created_at","source","hits","importance","tone","last_recalled_at","cues","links"}`.
+- Seed JSON v2: `{"schema_version","id","title","body","created_at","source","hits","importance","tone","last_recalled_at","cues","recent_recalls","links":[{"target_id","weight_bp","origin","last_reinforced_at"}]}`.
 
 ## Learning: `maeum learn <path>...`
 
@@ -172,20 +172,43 @@ and in its attention query, so failures become feelings (苦) that shape the nex
 `<state>/memory/seeds/<id>.json` holds one seed:
 
 ```json
-{"id":"s_0001","title":"...","body":"...","created_at":0,"source":"learn","hits":0,"last_recalled_at":null}
+{"schema_version":2,"id":"s_0001","title":"...","body":"...","created_at":0,"source":"learn","hits":0,"importance":2,"tone":0,"last_recalled_at":null,"cues":["..."],"recent_recalls":[0],"links":[{"target_id":"s_0002","weight_bp":3500,"origin":"explicit","last_reinforced_at":0}]}
 ```
 
-- `maeum recall "<query>" [--limit N] [--json]` searches maeum's own seeds only. Query tokens are
-  lowercased, punctuation-trimmed and stopword-filtered; multi-syllable Korean tokens also match by
-  character bigrams (so `기준은`/`기준을` still match `기준`). Features are weighted by inverse
-  document frequency (rare terms matter more); title and `cues` hits count double a body hit.
-  Ties break by importance, tone, hits, id. Returns up to N (default `recall_default_limit` = 5)
-  matches, bumps `hits` / `last_recalled_at`, and `--json` prints the seeds as JSON for direct use
-  by an agent.
-- Each seed may carry **`cues`** (3-5 short retrieval cues: synonyms, situations, example
-  questions — stored by the Thinker at learn/breathe/sleep) and **`links`** (up to 8 related seed
-  ids). Retrieval matches cues like titles and spreads activation over links: two hops, halving
-  the score each hop, with links treated as undirected.
+- Retrieval (`maeum recall "<query>" [--limit N] [--json]`): BM25 first-pass ignition
+  (stopword-filtered tokens exact weight 3; Hangul 2/3-grams weight 1; field weights title 2.5,
+  cues 2.0, body 1.0; k1=1.2, b=0.75), then normalized spreading activation (PPR 3 iterations,
+  alpha=0.45, epsilon=0.5) over weighted synapses using virtually decayed weights, then ACT-R
+  base-level activation (power-law recency from up to 8 `recent_recalls` + older hits) combined
+  multiplicatively with importance/tone. Recognition states: `S1 < 0.18` -> `miss` (empty);
+  `S1 >= 0.45` and margin `S1/(S2+0.01) >= 1.35` -> `recollected` (top `min(limit,3)`); else
+  `familiar` (top `min(limit,7)`). Results inferred only through spreading have `inferred: true`.
+  `--json` prints `{"status":"recollected|familiar|miss","margin_bp":N,"results":[{"seed":{...},
+  "score_bp":N,"inferred":false}]}`. Only `recollected` recalls bump `hits`/`recent_recalls` and
+  reinforce synapses; `familiar`/`miss` are read-only. `recall --id` bumps hits/recent_recalls
+  only. `maeum seeds --json` and recall `seed` expose the full v2 seed structure.
+- Each seed may carry **`cues`** (3-5 short phrases in 3 layers: direct keywords, situation or
+  feeling, abstract principle/example question — stored by the Thinker at learn/breathe/sleep)
+  and **`links`** (up to 8 explicit related seed ids; stored as weighted explicit synapses).
+  Briefs show seeds in a flat `BriefSeed` view (`links` as string ids, no weights/`recent_recalls`).
+- Synapses (`links` stored as objects `{target_id, weight_bp, origin, last_reinforced_at}`):
+  explicit default 3500bp with 1500bp floor; learned edges are created/reinforced on co-recall
+  (eta=0.15, phi=1+0.15*(imp-1)+0.10*tone, direct->inferred 1.5x) and weakly along co-activated
+  existing edges (eta=0.02); lazy decay half-life 30*avg_importance days; learned edges below
+  0.05 pruned; outgoing sum capped at 4.0 via scaling; at most 24 links per seed. v1 seed files
+  (string links, no schema fields) load as v2 (`links` become explicit 3500bp, `recent_recalls`
+  starts from `last_recalled_at` if present) and are written v2 on next write.
+- Every seed store/update/forget/recall/reinforce and sleep maintenance appends a line to
+  `<state>/memory/history.jsonl` (`{at,kind,ids,cycle,note}`). Before a sleep response mutates
+  state (valid response only), maeum snapshots seeds + forgotten log to
+  `<state>/snapshots/<seq>/memory/` (keeps 7 newest numeric seqs, idempotent per seq) and runs
+  local maintenance (decay, pruning, homeostasis) before applying `seed_ops` and new seeds.
+- Evaluation: `maeum eval [--file <path>] [--json]` reads `<state>/evals/retrieval.json`
+  `{"cases":[{"id","category","query","must_include_top3":[],"must_include_top5":[],
+  "bonus_associative":[],"must_not_top3":[],"expected_status":"recollected|familiar|miss",
+  "shift_days":0}]}` and returns total/passed plus bp metrics recall3, recall5, mrr,
+  associative_hit, miss_accuracy, top5_exposure. Read-only; `shift_days` moves the whole
+  retrieval clock into the future for that case.
 - Tip: ask with short content words (`"심사 기준"`) rather than long sentences, and try two or
   three paraphrases if the first search is thin.
 - `maeum recall --id s_0001` prints one seed and bumps it.

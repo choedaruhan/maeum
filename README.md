@@ -40,13 +40,14 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **학습 `maeum learn <path>...`** → 브리프의 `materials` → 응답의 `seeds` → 버릇에 저장(완료 후 학습 브리프 삭제)
 - **배치 학습 `maeum learn --batch <dir> [--size N]`** — 디렉터리에서 아직 배우지 않은 자료를 `learn_max_files`/`learn_max_bytes` 안에서 골라 학습(`<state>/learn/ledger.jsonl`에 경로만 기록, 원문은 버림)
 - **버릇(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
-- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>` / `maeum seeds` — 한국어 조사·어미를 버리고 글자 2-그램 + 희소어 가중(IDF)으로 질문에 맞는 씨앗을 찾음. 씨앗마다 **인출 단서(`cues`)** 를 함께 저장해 다른 표현으로도 찾히고, **연결(`links`)** 을 따라 2-hop 연상 확산으로 관련 씨앗도 불러옴 (동점은 importance·tone·hits 순)
+- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>` / `maeum seeds` — 한국어 조사·어미를 버린 BM25(글자 2/3-그램, title/cues/body 가중)로 1차 점화하고, **가중 헤브 연상 그래프의 정규화 확산(PPR 3회)** 과 **ACT-R 기저 활성화(최근 인출·빈도·중요도·정서, 곱셈형)** 로 순위를 정하며, 결과를 `recollected`(명확) / `familiar`(어렴풋) / `miss`(모름)로 구분. 씨앗마다 **인출 단서(`cues`, 3계층: 직접 키워드·상황/감정·추상 원리/예시 질문)** 와 **가중 연결(`links`, explicit/learned, 2/3-그램·cues 매칭, 2-hop 확산)** 을 저장. `recollected` 인출은 동시 인출 헤브 강화·지연 감쇠·가지치기·항상성으로 버릇을 길들이고, `familiar`/`miss`는 부작용이 없음
 - **예측오차 환류:** 체크로 거부된 후보(`check_failed`/`check_timeout`/`metric_regressed`/`baseline_invalid`)는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낀다 (`events.record`)
 - **주의 경쟁(작업버릇의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
 - **분별(慧):** 씨앗마다 `importance`(1 note / 2 working / 3 core) — Thinker가 매기고 sleep에서 조정, 브리프 정렬·망각이 무게를 먼저 봄. `maeum learn --focus "<관심사>"`로 배우기 전에 무엇이 소중한지 묻고, 잡학은 버림
+- **평가 `maeum eval [--file <path>] [--json]`** — 상태 로컬의 `<state>/evals/retrieval.json`으로 검색 품질(Recall@3/5·MRR·연상 적중·miss 정확도·top5 노출)을 읽기 전용으로 측정
 - **메타인지 보정:** sleep 브리프의 `calibration` — `overrated`(importance 3인데 한 번도 recall 안 된 씨앗) · `underrated`(note인데 recall된 씨앗)을 Thinker가 점검해 승격/강등
-- **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`)
+- **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`). 완료 시 시냅스 지연 감쇠·가지치기·항상성을 먼저 적용하고, 상태를 바꾸기 전 `<state>/snapshots/<seq>/`에 최근 7개 스냅샷을 남기며, 모든 변경은 `<state>/memory/history.jsonl`에 이력으로 남음
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=버릇(씨앗 저장소)
 
 - 상태: `<state>/` — 마음의 집은 하네스와 별개로 **기본 `~/.maeum`** (`MAEUM_STATE`로 지정). 전부 사람이 읽는 JSON/JSONL.
@@ -72,6 +73,8 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
   src/...              # repo 작업트리 미러 (.git, 빌드 산출물 제외) — 뼈대 백업
   harness/AGENTS.md
 ```
+
+`state/snapshots/`(수면 전 스냅샷)는 iCloud 미러에서 제외된다.
 
 ```sh
 scripts/backup-icloud.sh      # 로컬 -> iCloud 미러
@@ -106,6 +109,7 @@ maeum learn
 maeum recall "<query>" [--limit N] [--json]
 maeum recall --id <id>
 maeum seeds [--json]
+maeum eval [--file <path>] [--json]
 ```
 
 종료 코드: 0 정상(pending 포함), 1 실패, 2 사용법 오류.
