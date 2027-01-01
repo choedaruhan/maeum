@@ -45,6 +45,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **주의 경쟁(작업기억의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
 - **분별(慧):** 씨앗마다 `importance`(1 note / 2 working / 3 core) — Thinker가 매기고 sleep에서 조정, 브리프 정렬·망각이 무게를 먼저 봄. `maeum learn --focus "<관심사>"`로 배우기 전에 무엇이 소중한지 묻고, 잡학은 버림
+- **메타인지 보정:** sleep 브리프의 `calibration` — `overrated`(importance 3인데 한 번도 recall 안 된 씨앗) · `underrated`(note인데 recall된 씨앗)을 Thinker가 점검해 승격/강등
 - **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`)
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=기억(씨앗 저장소)
 

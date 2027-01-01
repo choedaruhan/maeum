@@ -86,6 +86,12 @@ priv struct BriefBudgets {
 }
 
 @derive(std.Json)
+priv struct BriefCalibration {
+    overrated: Vec<str>,
+    underrated: Vec<str>,
+}
+
+@derive(std.Json)
 priv struct Brief {
     schema: u64,
     cycle: u64,
@@ -98,6 +104,7 @@ priv struct Brief {
     budgets: BriefBudgets,
     seeds: Vec<maeum.memory.Seed>,
     attention: Vec<str>,
+    calibration: BriefCalibration,
     materials: Vec<maeum.learn.Material>,
     focus: Option<str>,
     instructions: str,
@@ -325,6 +332,16 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         }
     }
 
+    let overrated: Vec<str> = Vec.new()
+    let underrated: Vec<str> = Vec.new()
+    if r.kind is .Sleep {
+        for bs in brief_seeds {
+            if bs.importance >= 3 && bs.hits == 0 { overrated.push(bs.id.clone()) }
+            if bs.importance <= 1 && bs.hits > 0 { underrated.push(bs.id.clone()) }
+        }
+    }
+    let calibration = BriefCalibration { overrated, underrated }
+
     let ledger = maeum.versions.read_ledger(state)
     let recent_events: Vec<maeum.versions.LedgerEvent> = Vec.new()
     let ln = ledger.events.len()
@@ -340,7 +357,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     let extra = if r.kind is .Learn {
         "Read materials and distill them into your own words; write seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3, \"tone\": 0|1|2}] (importance: 1 note/2 working/3 core; tone: 0 neutral/1 prefer/2 caution); leave candidates empty; do not copy the source; do not duplicate existing seeds. Use focus and the open journal questions to decide what deserves to be remembered; skip trivia. Seeds are declarative memory (what is true, principles, pitfalls): never write procedural rules or 'always do X' steps into seeds; procedures belong in the harness as rule candidates from breathe."
     } else if r.kind is .Sleep {
-        "Review your seeds with discernment: elevate what proved fundamental (importance 3), keep working knowledge at 2, lower trivia to 1, merge duplicates into one updated seed, and let go of what is stale or wrong. tone: 0 neutral, 1 prefer (what worked), 2 caution (what hurt — beware). You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3, \"tone\": 0|1|2}]. Use seed_ops: [{\"op\": \"update\", \"id\": \"s_0001\", \"title\": \"...\", \"body\": \"...\", \"importance\": 3}, {\"op\": \"forget\", \"id\": \"s_0002\", \"reason\": \"...\"}]. Leave candidates empty."
+        "Review your seeds with discernment: elevate what proved fundamental (importance 3), keep working knowledge at 2, lower trivia to 1, merge duplicates into one updated seed, and let go of what is stale or wrong. tone: 0 neutral, 1 prefer (what worked), 2 caution (what hurt — beware). You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3, \"tone\": 0|1|2}]. Use seed_ops: [{\"op\": \"update\", \"id\": \"s_0001\", \"title\": \"...\", \"body\": \"...\", \"importance\": 3}, {\"op\": \"forget\", \"id\": \"s_0002\", \"reason\": \"...\"}]. Leave candidates empty. Seeds are declarative memory; if a seed is really a procedural rule, lower it or open a journal question so the next breathe can propose a rule candidate. Metacognitive calibration: compare confidence (importance) with evidence of use (hits): calibration.overrated lists core seeds (importance 3) never recalled (hits 0) — lower them unless they are clearly fundamental; calibration.underrated lists note seeds (importance 1) that were recalled (hits > 0) — consider promoting them."
     } else {
         "You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3, \"tone\": 0|1|2}] (importance: 1 note/2 working/3 core; tone: 0 neutral/1 prefer/2 caution) for durable lessons; do not duplicate existing seeds. Seeds are declarative memory (what is true); procedural rules that should change behavior go in candidates with \"kind\": \"rule\"."
     }
@@ -367,6 +384,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         },
         seeds: brief_seeds,
         attention,
+        calibration,
         materials: materials.clone(),
         focus: focus.clone(),
         instructions,

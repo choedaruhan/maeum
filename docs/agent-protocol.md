@@ -140,6 +140,9 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   pending learn cycle (usage error).
 - `maeum sleep` asks the Thinker to review seeds with discernment: promote what proved fundamental
   (importance 3), lower trivia (1), merge duplicates (`update`), let go of stale or wrong seeds.
+  Sleep briefs include `calibration`: `overrated` = core seeds (importance 3) never recalled
+  (hits 0) — lower unless clearly fundamental; `underrated` = note seeds (importance 1) that were
+  recalled (hits > 0) — consider promoting. Other modes carry empty lists.
 - Seed JSON: `{"id","title","body","created_at","source","hits","importance","last_recalled_at"}`.
 
 ## Learning: `maeum learn <path>...`

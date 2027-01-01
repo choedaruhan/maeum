@@ -46,7 +46,7 @@
 2. ~~정서·가치(受·想·行의 受)~~ (완료): 씨앗 `tone`(0 neutral·1 prefer·2 caution) 추가 — 같은 importance면 tone이 큰 씨앗이 먼저.
 3. ~~절차기억과 선언기억의 분리~~ (완료): 지시문·문서로 분리 — 씨앗=선언기억, 관리 블록·스킬=절차기억(검증된 `rule`/`skill` 후보로만).
 4. ~~예측오차의 환류~~ (완료): 체크로 거부된 후보는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낌.
-5. **메타인지 보정**: 씨앗의 확신도/검증 횟수와 실제 쓰임(hits)의 어긋남을 sleep에서 점검.
+5. ~~메타인지 보정~~ (완료): sleep 브리프 `calibration`(overrated/underrated) + 지시문으로 importance와 hits의 어긋남을 점검.
 6. **인지 주기(LIDA) 대응**: breathe = perceive→attend→broadcast(Thinker)→act→learn, sleep = consolidation. 어휘로 문서화.
 
 ## 5. 참고

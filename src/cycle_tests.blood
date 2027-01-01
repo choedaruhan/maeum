@@ -714,3 +714,41 @@ test "instructions separate declarative seeds from procedural rule candidates" {
         assert ins.contains("kind")
     }
 }
+
+test "sleep brief carries metacognitive calibration" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store_with_importance("/s", "core unused", "c", "learn", 3, 1)?
+        let _ = maeum.memory.store_with_importance("/s", "note used", "alpha", "learn", 1, 2)?
+        let _ = maeum.memory.recall("/s", "alpha", 5, 3)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let brief = maeum.jsonutil.parse(std.sys.Fs.read_text("/s/inbox/brief-1.json")?) ?? std.json.Value.Null
+        let cal = maeum.jsonutil.field(brief, "calibration")
+        let ov = maeum.jsonutil.field(cal, "overrated")
+        let un = maeum.jsonutil.field(cal, "underrated")
+        match ov {
+            .List { items } => {
+                assert items.len() == 1
+                assert (maeum.jsonutil.as_str(std.json.Value.at(ov, 0)?) ?? "") == "s_0001"
+            }
+            _ => assert false,
+        }
+        match un {
+            .List { items } => assert items.len() == 1,
+            _ => assert false,
+        }
+        let ins = maeum.jsonutil.as_str(maeum.jsonutil.field(brief, "instructions")) ?? ""
+        assert ins.contains("calibration")
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/s", p, .None)?
+        }
+        let b2 = maeum.jsonutil.parse(std.sys.Fs.read_text("/s/inbox/brief-2.json")?) ?? std.json.Value.Null
+        let cal2 = maeum.jsonutil.field(b2, "calibration")
+        match maeum.jsonutil.field(cal2, "overrated") {
+            .List { items } => assert items.len() == 0,
+            _ => assert false,
+        }
+    }
+}
