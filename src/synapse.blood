@@ -31,6 +31,8 @@ priv fn with_links(s: maeum.memory.Seed, links: Vec<maeum.model.Synapse>) -> mae
         links: links.clone(),
         schema_version: s.schema_version,
         recent_recalls: s.recent_recalls.clone(),
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
 }
 
@@ -78,6 +80,7 @@ pub fn reinforce_pair(seed: maeum.memory.Seed, target_id: str, now_ns: u64, eta_
                 weight_bp: w,
                 origin: l.origin.clone(),
                 last_reinforced_at: now_ns,
+                rel: l.rel.clone(),
             })
         } else {
             links.push(l.clone())
@@ -91,6 +94,7 @@ pub fn reinforce_pair(seed: maeum.memory.Seed, target_id: str, now_ns: u64, eta_
             weight_bp: w,
             origin: "learned".clone(),
             last_reinforced_at: now_ns,
+            rel: "".clone(),
         })
     }
     with_links(seed, drop_weakest_learned(links))
@@ -117,6 +121,7 @@ pub fn maintain_seed(seed: maeum.memory.Seed, all: [maeum.memory.Seed], now_ns: 
             weight_bp: w,
             origin: l.origin.clone(),
             last_reinforced_at: now_ns,
+            rel: l.rel.clone(),
         })
     }
     let capped = drop_weakest_learned(links)
@@ -132,6 +137,7 @@ pub fn maintain_seed(seed: maeum.memory.Seed, all: [maeum.memory.Seed], now_ns: 
                 weight_bp: w2,
                 origin: l.origin.clone(),
                 last_reinforced_at: l.last_reinforced_at,
+                rel: l.rel.clone(),
             })
         }
     } else {

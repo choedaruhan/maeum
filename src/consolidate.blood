@@ -26,6 +26,7 @@ priv fn links_equal(a: [maeum.model.Synapse], b: [maeum.model.Synapse]) -> bool 
         if a[i].weight_bp != b[i].weight_bp { return false }
         if a[i].origin != b[i].origin { return false }
         if a[i].last_reinforced_at != b[i].last_reinforced_at { return false }
+        if a[i].rel != b[i].rel { return false }
         i += 1
     }
     true

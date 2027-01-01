@@ -32,6 +32,8 @@ pub struct StagedSeed {
     pub links: Vec<maeum.model.Synapse>,
     pub schema_version: u64,
     pub recent_recalls: Vec<u64>,
+    pub when: Vec<str> = [],
+    pub unless: Vec<str> = [],
     @std.Json(rename: "_ratchet")
     pub ratchet: RatchetMeta,
 }
@@ -226,13 +228,16 @@ pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u6
         if t.len() > 0 { clean_cues.push(maeum.memory.truncate_utf8(t, 120)) }
     }
     let clean_links: Vec<maeum.model.Synapse> = Vec.new()
-    for l in d.links {
+    for ld in d.links {
+        let l = ld.target_id
         if l != id && maeum.memory.valid_seed_id(l) && !has_link_to(clean_links, l) && clean_links.len() < maeum.model.LINK_MAX {
+            let rel = if maeum.model.valid_rel(ld.rel) { ld.rel.clone() } else { "".clone() }
             clean_links.push(maeum.model.Synapse {
                 target_id: l.clone(),
                 weight_bp: maeum.model.EXPLICIT_LINK_DEFAULT_BP,
                 origin: "explicit".clone(),
                 last_reinforced_at: now_ns,
+                rel,
             })
         }
     }
@@ -250,6 +255,8 @@ pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u6
         links: clean_links,
         schema_version: maeum.model.SEED_SCHEMA_VERSION,
         recent_recalls: Vec.new(),
+        when: maeum.memory.clean_phrases(d.when),
+        unless: maeum.memory.clean_phrases(d.unless),
         ratchet: RatchetMeta {
             state: "staged".clone(),
             created_at: now_ns,
@@ -297,6 +304,8 @@ priv fn with_links(s: maeum.memory.Seed, links: Vec<maeum.model.Synapse>) -> mae
         links: links.clone(),
         schema_version: s.schema_version,
         recent_recalls: s.recent_recalls.clone(),
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
 }
 
@@ -315,6 +324,8 @@ priv fn seed_of(s: StagedSeed, id: str) -> maeum.memory.Seed {
         links: s.links.clone(),
         schema_version: maeum.model.SEED_SCHEMA_VERSION,
         recent_recalls: Vec.new(),
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
 }
 
@@ -599,6 +610,8 @@ pub fn promote_candidate(state: str, s: StagedSeed, now_ns: u64) -> Option<str> 
         links: s.links.clone(),
         schema_version: maeum.model.SEED_SCHEMA_VERSION,
         recent_recalls: s.recent_recalls.clone(),
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
     maeum.memory.write_seed(state, normal)?
     maeum.memory.append_history(state, "seed_promoted", [new_id.clone(), s.id.clone()].to_vec(), .None, s.ratchet.source.clone(), now_ns)?
@@ -669,6 +682,8 @@ pub fn check_all(state: str, promote_ready: bool, now_ns: u64) -> StagingSummary
                 links: s.links.clone(),
                 schema_version: s.schema_version,
                 recent_recalls: s.recent_recalls.clone(),
+                when: s.when.clone(),
+                unless: s.unless.clone(),
                 ratchet: RatchetMeta {
                     state: "probation".clone(),
                     created_at: s.ratchet.created_at,
@@ -761,6 +776,8 @@ pub fn check_all(state: str, promote_ready: bool, now_ns: u64) -> StagingSummary
                     links: s.links.clone(),
                     schema_version: s.schema_version,
                     recent_recalls: s.recent_recalls.clone(),
+                    when: s.when.clone(),
+                    unless: s.unless.clone(),
                     ratchet: RatchetMeta {
                         state: s.ratchet.state.clone(),
                         created_at: s.ratchet.created_at,

@@ -199,3 +199,54 @@ test "staging stages learned synapses until check" {
         assert has_learned
     }
 }
+
+test "staging preserves when unless and link rel through promotion" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let ld: Vec<maeum.model.LinkDraft> = [maeum.model.LinkDraft { target_id: "s_0099".clone(), rel: "side_effect".clone() }].to_vec()
+        let d = maeum.model.SeedDraft {
+            title: "T".clone(),
+            body: "B".clone(),
+            when: ["배포 전".clone()].to_vec(),
+            unless: ["실험 중".clone()].to_vec(),
+            links: ld,
+        }
+        let st = maeum.staging.stage_draft("/s", d, "breathe", 5)?
+        assert st.when[0] == "배포 전"
+        assert st.links[0].rel == "side_effect"
+        let loaded = maeum.staging.load_staged_one("/s", st.id)
+        match loaded {
+            .Some(x) => {
+                assert x.unless[0] == "실험 중"
+                assert x.links[0].rel == "side_effect"
+            }
+            .None => assert false,
+        }
+        let prom = maeum.staging.promote_candidate("/s", st, 10)?
+        match prom {
+            .Some(_) => {}
+            .None => assert false,
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].when[0] == "배포 전"
+        assert all[0].unless[0] == "실험 중"
+        assert all[0].links[0].rel == "side_effect"
+    }
+}
+
+test "legacy staged seed json loads with default conditions and rel" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("/s/memory/staging/seeds")?
+        let legacy = r#"{"id":"cand_001","title":"T","body":"B","created_at":1,"source":"breathe","hits":0,"importance":2,"tone":0,"last_recalled_at":null,"cues":[],"links":[{"target_id":"s_0001","weight_bp":3500,"origin":"explicit","last_reinforced_at":1}],"schema_version":2,"recent_recalls":[],"_ratchet":{"state":"staged","created_at":1,"expires_at":0,"exposed":0,"opened":0,"positive":0,"negative":0,"last_checked_at":0,"source":"breathe"}}"#
+        std.sys.write_text("/s/memory/staging/seeds/cand_001.json", legacy)?
+        let loaded = maeum.staging.load_staged_one("/s", "cand_001")
+        match loaded {
+            .Some(x) => {
+                assert x.when.len() == 0
+                assert x.unless.len() == 0
+                assert x.links[0].rel == ""
+            }
+            .None => assert false,
+        }
+    }
+}

@@ -104,6 +104,8 @@ priv struct BriefSeed {
     last_recalled_at: Option<u64>,
     cues: Vec<str>,
     links: Vec<str>,
+    when: Vec<str>,
+    unless: Vec<str>,
 }
 
 @derive(std.Json)
@@ -292,6 +294,8 @@ priv fn brief_of_seed(s: maeum.memory.Seed, body_cap: u64) -> BriefSeed {
         last_recalled_at: s.last_recalled_at,
         cues: s.cues.clone(),
         links: out_ids,
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
 }
 
@@ -413,7 +417,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     } else {
         "You may add seeds [{\"title\": \"...\", \"body\": \"...\", \"importance\": 1|2|3, \"tone\": 0|1|2}] (importance: 1 note/2 working/3 core; tone: 0 neutral/1 prefer/2 caution) (optional \"cues\": [3 layers of retrieval cues — direct keywords, situation/feeling, abstract principle or example question], \"links\": [related existing seed ids]) for durable lessons; do not duplicate existing seeds. Seeds are declarative memory (what is true); procedural rules that should change behavior go in candidates with \"kind\": \"rule\"."
     }
-    let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}], \"seeds\": [{\"title\": \"...\", \"body\": \"...\", \"cues\": [], \"links\": []}]}. Rule target is \"AGENTS.md#maeum\"; skill target is \"skills/maeum/<id>/SKILL.md\". Sleep and learn responses must have an empty candidates array. ${extra}"
+    let instructions = "Write the response JSON to ${response_abs(state, r.seq)}. Schema: {\"cycle\": ${r.seq}, \"mode\": \"${mode}\", \"journal\": [{\"op\": \"open|resolve|drop\", ...}], \"candidates\": [{\"kind\": \"rule|skill\", \"id\", \"title\", \"rationale\", \"evidence\": [], \"target\", \"content\"}], \"seeds\": [{\"title\": \"...\", \"body\": \"...\", \"cues\": [], \"links\": []}]}. Optional seed fields: \"when\": [context tags where it applies], \"unless\": [context tags where it should be suppressed]; a link may be \"s_0001\" or {\"target_id\": \"s_0001\", \"rel\": \"requires|side_effect|contrasts|supersedes|co_arises\"}. Use only measurable caution conditions, no abstract concept nodes. Rule target is \"AGENTS.md#maeum\"; skill target is \"skills/maeum/<id>/SKILL.md\". Sleep and learn responses must have an empty candidates array. ${extra}"
     let brief = Brief {
         schema: 1,
         cycle: r.seq,
@@ -816,7 +820,7 @@ pub fn sleep_with_direct(state: str, p: maeum.policy.Policy, direct: bool) -> Ou
     for so in seed_ops {
         match so.op {
             .Update => {
-                let _ = maeum.memory.update_seed_full(state, so.id, so.title, so.body, so.importance, so.tone, so.cues, so.links, now)?
+                let _ = maeum.memory.update_seed_rich(state, so.id, so.title, so.body, so.importance, so.tone, so.cues, so.links, so.when, so.unless, now)?
             }
             .Forget => {
                 let _ = maeum.memory.forget_seed(state, so.id, so.reason, now)?
@@ -848,6 +852,8 @@ priv fn validate_seed_ops(seed_ops: Vec<maeum.model.SeedOp>, existing: Vec<maeum
             if so.body.len() > p.memory_max_body_bytes { return .Some("seed_too_large".clone()) }
             if so.cues is .Some(cs) { if bad_cues(cs) { return .Some("bad_seed_op".clone()) } }
             if so.links is .Some(ls) { if bad_links(ls) { return .Some("bad_seed_op".clone()) } }
+            if so.when is .Some(xs) { if bad_phrases(xs) { return .Some("bad_seed_op".clone()) } }
+            if so.unless is .Some(xs) { if bad_phrases(xs) { return .Some("bad_seed_op".clone()) } }
         }
     }
     .None
@@ -862,10 +868,20 @@ priv fn bad_cues(cs: [str]) -> bool {
     false
 }
 
-priv fn bad_links(ls: [str]) -> bool {
+priv fn bad_links(ls: [maeum.model.LinkDraft]) -> bool {
     if ls.len() > 8 { return true }
     for l in ls {
-        if !maeum.memory.valid_seed_id(l) { return true }
+        if !maeum.memory.valid_seed_id(l.target_id) { return true }
+        if !maeum.model.valid_rel(l.rel) { return true }
+    }
+    false
+}
+
+priv fn bad_phrases(xs: [str]) -> bool {
+    if xs.len() > 8 { return true }
+    for x in xs {
+        let t = x.trim()
+        if t.len() == 0 || t.len() > 120 { return true }
     }
     false
 }
@@ -874,7 +890,7 @@ priv fn validate_seeds(seeds: Vec<maeum.model.SeedDraft>, p: maeum.policy.Policy
     for s in seeds {
         if s.title.len() == 0 || s.body.len() == 0 { return .Some("bad_seed".clone()) }
         if s.body.len() > p.memory_max_body_bytes { return .Some("seed_too_large".clone()) }
-        if bad_cues(s.cues) || bad_links(s.links) { return .Some("bad_seed".clone()) }
+        if bad_cues(s.cues) || bad_links(s.links) || bad_phrases(s.when) || bad_phrases(s.unless) { return .Some("bad_seed".clone()) }
     }
     .None
 }

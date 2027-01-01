@@ -10,6 +10,21 @@ pub const TONE_NEUTRAL: u64 = 0
 pub const SEED_SCHEMA_VERSION: u64 = 2
 pub const EXPLICIT_LINK_DEFAULT_BP: u64 = 3500
 pub const LINK_MAX: u64 = 24
+pub const REL_REQUIRES: str = "requires"
+pub const REL_SIDE_EFFECT: str = "side_effect"
+pub const REL_CONTRASTS: str = "contrasts"
+pub const REL_SUPERSEDES: str = "supersedes"
+pub const REL_CO_ARISES: str = "co_arises"
+
+pub fn valid_rel(s: str) -> bool {
+    s == "" || s == "requires" || s == "side_effect" || s == "contrasts" || s == "supersedes" || s == "co_arises"
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct LinkDraft {
+    pub target_id: str,
+    pub rel: str = "",
+}
 
 @derive(std.Eq, std.Show, std.Json)
 pub struct Synapse {
@@ -17,6 +32,7 @@ pub struct Synapse {
     pub weight_bp: u64,
     pub origin: str,
     pub last_reinforced_at: u64,
+    pub rel: str = "",
 }
 
 @derive(std.Eq, std.Show, std.Json)
@@ -46,7 +62,9 @@ pub struct SeedDraft {
     pub importance: u64 = 2,
     pub tone: u64 = 0,
     pub cues: Vec<str> = [],
-    pub links: Vec<str> = [],
+    pub links: Vec<LinkDraft> = [],
+    pub when: Vec<str> = [],
+    pub unless: Vec<str> = [],
 }
 
 @derive(std.Eq, std.Show, std.Json)
@@ -77,7 +95,9 @@ pub struct SeedOp {
     pub importance: Option<u64> = .None,
     pub tone: Option<u64> = .None,
     pub cues: Option<Vec<str>> = .None,
-    pub links: Option<Vec<str>> = .None,
+    pub links: Option<Vec<LinkDraft>> = .None,
+    pub when: Option<Vec<str>> = .None,
+    pub unless: Option<Vec<str>> = .None,
 }
 
 @derive(std.Eq, std.Show)

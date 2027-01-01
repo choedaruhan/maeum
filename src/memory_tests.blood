@@ -506,3 +506,55 @@ test "forget removes inbound links from other seeds" {
         assert all[0].links.len() == 0
     }
 }
+
+test "seed when unless and link rel roundtrip with defaults" {
+    provide { std.sys.MemFs } {
+        let ld: Vec<maeum.model.LinkDraft> = [maeum.model.LinkDraft { target_id: "s_0099".clone(), rel: "requires".clone() }].to_vec()
+        let d = maeum.model.SeedDraft {
+            title: "T".clone(),
+            body: "B".clone(),
+            when: ["리뷰 중".clone()].to_vec(),
+            unless: ["초안 단계".clone()].to_vec(),
+            links: ld,
+        }
+        let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
+        let made = maeum.memory.store_many("/s", drafts, "learn", 5)?
+        assert made[0].when.len() == 1
+        assert made[0].links[0].rel == "requires"
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].when[0] == "리뷰 중"
+        assert all[0].unless[0] == "초안 단계"
+        assert all[0].links[0].rel == "requires"
+        std.sys.write_text("/s/memory/seeds/s_0002.json", r#"{"schema_version":2,"id":"s_0002","title":"L","body":"B","created_at":1,"source":"learn","hits":0,"importance":2,"tone":0,"links":[{"target_id":"s_0001","weight_bp":3500,"origin":"explicit","last_reinforced_at":1,"rel":"depends"}]}"#)?
+        let legacy = maeum.memory.get("/s", "s_0002", 10)?
+        match legacy {
+            .Some(s) => {
+                assert s.when.len() == 0
+                assert s.unless.len() == 0
+                assert s.links[0].rel == ""
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "update_seed_rich preserves rel and updates conditions" {
+    provide { std.sys.MemFs } {
+        let ld: Vec<maeum.model.LinkDraft> = [maeum.model.LinkDraft { target_id: "s_0099".clone(), rel: "requires".clone() }].to_vec()
+        let d = maeum.model.SeedDraft { title: "T".clone(), body: "B".clone(), links: ld, when: ["리뷰 중".clone()].to_vec() }
+        let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
+        let _ = maeum.memory.store_many("/s", drafts, "learn", 5)?
+        let keep: Vec<maeum.model.LinkDraft> = [maeum.model.LinkDraft { target_id: "s_0099".clone(), rel: "".clone() }].to_vec()
+        assert maeum.memory.update_seed_rich("/s", "s_0001", "T", "B", .None, .None, .None, .Some(keep), .Some(["배포 전".clone()].to_vec()), .Some(["실험 중".clone()].to_vec()), 9)?
+        let got = maeum.memory.load_all("/s")?
+        assert got[0].links[0].rel == "requires"
+        assert got[0].when[0] == "배포 전"
+        assert got[0].unless[0] == "실험 중"
+        let change: Vec<maeum.model.LinkDraft> = [maeum.model.LinkDraft { target_id: "s_0099".clone(), rel: "contrasts".clone() }].to_vec()
+        assert maeum.memory.update_seed_rich("/s", "s_0001", "T", "B", .None, .None, .None, .Some(change), .None, .None, 10)?
+        let got2 = maeum.memory.load_all("/s")?
+        assert got2[0].links[0].rel == "contrasts"
+        assert got2[0].when[0] == "배포 전"
+        assert got2[0].unless[0] == "실험 중"
+    }
+}

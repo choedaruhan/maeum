@@ -191,6 +191,70 @@ priv fn strings_opt(v: std.json.Value, key: str, err: ResponseError) -> Result<O
     }
 }
 
+priv fn parse_link_item(it: std.json.Value, err: ResponseError) -> Result<maeum.model.LinkDraft, ResponseError> {
+    match it {
+        .Str { value } => {
+            if value.len() == 0 { return .Err(err) }
+            .Ok(maeum.model.LinkDraft { target_id: value.clone(), rel: "".clone() })
+        }
+        _ => {
+            if !std.json.Value.is_object(it) { return .Err(err) }
+            let tid_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "target_id"))
+            let id_opt = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "id"))
+            let target = match tid_opt {
+                .Some(v) => v,
+                .None => match id_opt {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                },
+            }
+            if target.len() == 0 { return .Err(err) }
+            let rel_v = maeum.jsonutil.field(it, "rel")
+            let rel = if rel_v is .Null { "".clone() } else {
+                match maeum.jsonutil.as_str(rel_v) {
+                    .Some(r) => r,
+                    .None => return .Err(err),
+                }
+            }
+            if !maeum.model.valid_rel(rel) { return .Err(err) }
+            .Ok(maeum.model.LinkDraft { target_id: target, rel })
+        }
+    }
+}
+
+priv fn parse_link_list(items: std.json.Value, err: ResponseError) -> Result<Vec<maeum.model.LinkDraft>, ResponseError> {
+    match items {
+        .List { items: xs } => {
+            let out: Vec<maeum.model.LinkDraft> = Vec.new()
+            for it in xs.slice(0, xs.len()) {
+                let d = match parse_link_item(it.clone(), err) {
+                    .Ok(x) => x,
+                    .Err(e) => return .Err(e),
+                }
+                out.push(d)
+            }
+            .Ok(out)
+        }
+        _ => .Err(err),
+    }
+}
+
+priv fn links_or_empty(v: std.json.Value, key: str, err: ResponseError) -> Result<Vec<maeum.model.LinkDraft>, ResponseError> {
+    let f = maeum.jsonutil.field(v, key)
+    if f is .Null { return .Ok(Vec.new()) }
+    parse_link_list(f, err)
+}
+
+priv fn links_optional(v: std.json.Value, key: str, err: ResponseError) -> Result<Option<Vec<maeum.model.LinkDraft>>, ResponseError> {
+    let f = maeum.jsonutil.field(v, key)
+    if f is .Null { return .Ok(.None) }
+    let r = parse_link_list(f, err)
+    match r {
+        .Ok(xs) => .Ok(.Some(xs)),
+        .Err(e) => .Err(e),
+    }
+}
+
 priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseError> {
     if !std.json.Value.is_object(v) { return .Err(.BadSeed) }
     let title = match required_str(v, "title") { .Ok(x) => x, .Err(_) => return .Err(.BadSeed) }
@@ -207,11 +271,19 @@ priv fn parse_seed(v: std.json.Value) -> Result<maeum.model.SeedDraft, ResponseE
         .Ok(x) => x,
         .Err(e) => return .Err(e),
     }
-    let links = match strings_or_empty(v, "links", .BadSeed) {
+    let links = match links_or_empty(v, "links", .BadSeed) {
         .Ok(x) => x,
         .Err(e) => return .Err(e),
     }
-    .Ok(maeum.model.SeedDraft { title, body, importance: imp_opt ?? maeum.model.IMPORTANCE_DEFAULT, tone: tone_opt ?? maeum.model.TONE_NEUTRAL, cues, links })
+    let when = match strings_or_empty(v, "when", .BadSeed) {
+        .Ok(x) => x,
+        .Err(e) => return .Err(e),
+    }
+    let unless = match strings_or_empty(v, "unless", .BadSeed) {
+        .Ok(x) => x,
+        .Err(e) => return .Err(e),
+    }
+    .Ok(maeum.model.SeedDraft { title, body, importance: imp_opt ?? maeum.model.IMPORTANCE_DEFAULT, tone: tone_opt ?? maeum.model.TONE_NEUTRAL, cues, links, when, unless })
 }
 
 priv fn parse_seed_op(v: std.json.Value) -> Result<maeum.model.SeedOp, ResponseError> {
@@ -234,11 +306,19 @@ priv fn parse_seed_op(v: std.json.Value) -> Result<maeum.model.SeedOp, ResponseE
             .Ok(x) => x,
             .Err(e) => return .Err(e),
         }
-        let links_opt = match strings_opt(v, "links", .BadSeedOp) {
+        let links_opt = match links_optional(v, "links", .BadSeedOp) {
             .Ok(x) => x,
             .Err(e) => return .Err(e),
         }
-        .Ok(maeum.model.SeedOp { op: .Update, id, title, body, reason: "".clone(), importance: imp, tone: tone_opt, cues: cues_opt, links: links_opt })
+        let when_opt = match strings_opt(v, "when", .BadSeedOp) {
+            .Ok(x) => x,
+            .Err(e) => return .Err(e),
+        }
+        let unless_opt = match strings_opt(v, "unless", .BadSeedOp) {
+            .Ok(x) => x,
+            .Err(e) => return .Err(e),
+        }
+        .Ok(maeum.model.SeedOp { op: .Update, id, title, body, reason: "".clone(), importance: imp, tone: tone_opt, cues: cues_opt, links: links_opt, when: when_opt, unless: unless_opt })
     } else if op_s == "forget" {
         let rv = maeum.jsonutil.field(v, "reason")
         let reason: str = if rv is .Null { "".clone() } else {

@@ -221,7 +221,48 @@ test "seed cues and links parse, update ops carry them too" {
     }
     assert resp.seeds[0].cues.len() == 2
     assert resp.seeds[0].cues[1] == "c2"
-    assert resp.seeds[0].links[0] == "s_0001"
+    assert resp.seeds[0].links[0].target_id == "s_0001"
+    assert resp.seeds[0].links[0].rel == ""
     assert resp.seed_ops[0].cues == .Some(["c3".clone()].to_vec())
-    assert resp.seed_ops[0].links == .Some(["s_0002".clone()].to_vec())
+    match resp.seed_ops[0].links {
+        .Some(ls) => { assert ls.len() == 1; assert ls[0].target_id == "s_0002" }
+        .None => assert false,
+    }
+}
+
+test "seed when unless and link rel parse with defaults" {
+    let text = r#"{"cycle":5,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B","when":["리뷰 중"],"unless":["초안 단계"],"links":["s_0001",{"target_id":"s_0002","rel":"requires"}]}],"seed_ops":[{"op":"update","id":"s_0001","title":"T2","body":"B2","when":["배포 전"],"unless":["실험 중"],"links":[{"target_id":"s_0003","rel":"side_effect"}]}]}"#
+    let r = maeum.response.parse_response(text, 5, .Sleep)
+    assert r.is_ok()
+    let resp = match r {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp.seeds[0].when == ["리뷰 중".clone()].to_vec()
+    assert resp.seeds[0].unless == ["초안 단계".clone()].to_vec()
+    assert resp.seeds[0].links.len() == 2
+    assert resp.seeds[0].links[0].target_id == "s_0001"
+    assert resp.seeds[0].links[0].rel == ""
+    assert resp.seeds[0].links[1].target_id == "s_0002"
+    assert resp.seeds[0].links[1].rel == "requires"
+    assert resp.seed_ops[0].when == .Some(["배포 전".clone()].to_vec())
+    assert resp.seed_ops[0].unless == .Some(["실험 중".clone()].to_vec())
+    match resp.seed_ops[0].links {
+        .Some(ls) => { assert ls.len() == 1; assert ls[0].rel == "side_effect" }
+        .None => assert false,
+    }
+    let legacy = r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b"}]}"#
+    let rl = maeum.response.parse_response(legacy, 1, .Breathe)
+    assert rl.is_ok()
+    match rl {
+        .Ok(v) => {
+            assert v.seeds[0].when.len() == 0
+            assert v.seeds[0].unless.len() == 0
+            assert v.seeds[0].links.len() == 0
+        }
+        .Err(_) => assert false,
+    }
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b","links":[{"target_id":"s_0001","rel":"depends"}]}]}"#, 1, .Breathe) == .Err(.BadSeed)
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"sleep","seed_ops":[{"op":"update","id":"s_0001","title":"T","body":"B","links":[{"target_id":"s_0001","rel":"depends"}]}]}"#, 1, .Sleep) == .Err(.BadSeedOp)
+    assert maeum.response.parse_response(r#"{"cycle":1,"mode":"breathe","seeds":[{"title":"a","body":"b","links":[{"rel":"requires"}]}]}"#, 1, .Breathe) == .Err(.BadSeed)
 }

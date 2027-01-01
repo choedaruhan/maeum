@@ -181,6 +181,8 @@ priv fn copy_seed(s: maeum.memory.Seed) -> maeum.memory.Seed {
         links: s.links.clone(),
         schema_version: s.schema_version,
         recent_recalls: s.recent_recalls.clone(),
+        when: s.when.clone(),
+        unless: s.unless.clone(),
     }
 }
 
@@ -553,6 +555,8 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
             links: s.links.clone(),
             schema_version: s.schema_version,
             recent_recalls: push_recent(s.recent_recalls, now_ns),
+            when: s.when.clone(),
+            unless: s.unless.clone(),
         }
         dirty[idx] = true
         a += 1

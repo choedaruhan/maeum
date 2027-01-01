@@ -884,3 +884,55 @@ test "sleep applies seed_ops before storing seeds and excess forgetting" {
         assert all[1].id == "s_0003"
     }
 }
+
+test "breathe stores when unless and link rel and rejects invalid values" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B","when":["리뷰 중"],"unless":["초안 단계"],"links":[{"target_id":"s_0099","rel":"requires"}]}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe_with_direct("/s", p, .None, true)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].when[0] == "리뷰 중"
+        assert all[0].unless[0] == "초안 단계"
+        assert all[0].links[0].rel == "requires"
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.breathe("/t", p, .None)?
+        }
+        let bad_rel = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B","links":[{"target_id":"s_0099","rel":"depends"}]}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(bad_rel)) } {
+            let o = maeum.cycle.breathe("/t", p, .None)?
+            let f = match o { .Failed { .. } => true, _ => false }
+            assert f
+        }
+        assert maeum.cycle.load_records("/t")?[0].last_error == .Some("bad_seed")
+        let bad_when = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B","when":["   "]}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(bad_when)) } {
+            let o = maeum.cycle.breathe("/t", p, .None)?
+            let f = match o { .Failed { .. } => true, _ => false }
+            assert f
+        }
+        assert maeum.cycle.load_records("/t")?[0].last_error == .Some("bad_seed")
+    }
+}
+
+test "sleep update op carries when unless and link rel" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[],"seed_ops":[{"op":"update","id":"s_0001","title":"one","body":"b1","when":["배포 전"],"unless":["실험 중"],"links":[{"target_id":"s_0002","rel":"contrasts"}]}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep_with_direct("/s", p, true)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].when[0] == "배포 전"
+        assert all[0].unless[0] == "실험 중"
+        assert all[0].links[0].rel == "contrasts"
+    }
+}

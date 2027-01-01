@@ -143,7 +143,13 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   Sleep briefs include `calibration`: `overrated` = core seeds (importance 3) never recalled
   (hits 0) — lower unless clearly fundamental; `underrated` = note seeds (importance 1) that were
   recalled (hits > 0) — consider promoting. Other modes carry empty lists.
-- Seed JSON v2: `{"schema_version","id","title","body","created_at","source","hits","importance","tone","last_recalled_at","cues","recent_recalls","links":[{"target_id","weight_bp","origin","last_reinforced_at"}]}`.
+- Seed JSON v2: `{"schema_version","id","title","body","created_at","source","hits","importance","tone","last_recalled_at","cues","recent_recalls","when","unless","links":[{"target_id","weight_bp","origin","last_reinforced_at","rel"}]}`.
+  `when`/`unless` are optional context phrase lists (max 8 phrases, <=120 bytes each) and `rel` is an optional
+  synapse relation, one of `requires`, `side_effect`, `contrasts`, `supersedes`, `co_arises` (empty = unspecified).
+  Legacy seed JSON without these fields loads with empty lists / empty rel. In responses a link may be a seed id
+  string or `{"target_id":"s_0001","rel":"requires"}`; `when`/`unless`/structured links are also accepted in
+  sleep `seed_ops` updates (omitted fields are preserved). These fields are schema only for now: retrieval
+  ranking and weights do not read them yet.
 
 ## Learning: `maeum learn <path>...`
 
