@@ -3,7 +3,7 @@
 # Refuses to overwrite an existing state dir unless given --force.
 set -eu
 STATE="${MAEUM_STATE:-$HOME/.maeum}"
-SRC="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/버릇}/state"
+SRC="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/beoreut}/state"
 
 if [ ! -d "$SRC" ]; then
   echo "maeum restore: no backup at $SRC" >&2
