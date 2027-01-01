@@ -167,3 +167,16 @@ test "ppr traverses only the top eight weighted links" {
         assert r.activations[10] == 0
     }
 }
+
+test "results are ordered by descending score with coverage" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Quasar quasar guide", "quasar facts", "learn", 1)?
+        let _ = maeum.memory.store("/s", "Astronomy notes", "one passing quasar mention", "learn", 2)?
+        let r = maeum.retrieval.retrieve("/s", "quasar", 5, 10)?
+        assert r.results.len() >= 2
+        assert r.results[0].score_bp >= r.results[1].score_bp
+        assert r.results[0].coverage_bp == 10000
+        assert r.results[1].coverage_bp == 10000
+        assert r.results[0].seed.id == "s_0001"
+    }
+}

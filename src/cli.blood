@@ -5,6 +5,7 @@ priv struct RecallResultJson {
     seed: maeum.memory.Seed,
     score_bp: u64,
     inferred: bool,
+    coverage_bp: u64,
 }
 
 @derive(std.Json)
@@ -601,7 +602,7 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
                         if json {
                             let items: Vec<RecallResultJson> = Vec.new()
                             for it in ret.results {
-                                items.push(RecallResultJson { seed: it.seed.clone(), score_bp: it.score_bp, inferred: it.inferred })
+                                items.push(RecallResultJson { seed: it.seed.clone(), score_bp: it.score_bp, inferred: it.inferred, coverage_bp: it.coverage_bp })
                             }
                             let outv = RecallJson { status: maeum.retrieval.status_str(ret.status), margin_bp: ret.margin_bp, results: items }
                             let text = std.json.encode<RecallJson>(outv)

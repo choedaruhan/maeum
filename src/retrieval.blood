@@ -20,6 +20,7 @@ pub struct RankedSeed {
     pub seed: maeum.memory.Seed,
     pub score_bp: u64,
     pub inferred: bool,
+    pub coverage_bp: u64,
 }
 
 @derive(std.Eq, std.Show)
@@ -33,6 +34,7 @@ pub struct Retrieval {
 priv struct QFeature {
     text: str,
     weight: u64,
+    group: u64,
 }
 
 priv fn is_punct_byte(b: u8) -> bool {
@@ -80,7 +82,7 @@ priv fn char_bounds(s: str) -> Vec<u64> {
     b
 }
 
-priv fn add_feature(mut out: Vec<QFeature>, text: str, weight: u64) {
+priv fn add_feature(mut out: Vec<QFeature>, text: str, weight: u64, group: u64) {
     let i: u64 = 0
     while i < out.len() {
         if out[i].text == text {
@@ -89,7 +91,7 @@ priv fn add_feature(mut out: Vec<QFeature>, text: str, weight: u64) {
         }
         i += 1
     }
-    out.push(QFeature { text: text.clone(), weight })
+    out.push(QFeature { text: text.clone(), weight, group })
 }
 
 pub fn query_features(query: str) -> Vec<str> {
@@ -104,24 +106,26 @@ pub fn query_features(query: str) -> Vec<str> {
 priv fn query_feature_list(query: str) -> Vec<QFeature> {
     let out: Vec<QFeature> = Vec.new()
     let low = std.text.ascii_lower_str(query)
+    let group: u64 = 0
     for raw in low.split(" ") {
         let tok = trim_token(raw).clone()
         if tok.len() == 0 || is_stopword(tok) { continue }
-        add_feature(mut out, tok, 3)
+        add_feature(mut out, tok, 3, group)
         let bounds = char_bounds(tok)
         let n = bounds.len() - 1
         if n >= 3 && tok.byte(0) >= 0x80 {
             let j: u64 = 0
             while j + 2 <= n {
-                add_feature(mut out, tok[bounds[j]..bounds[j + 2]].clone(), 1)
+                add_feature(mut out, tok[bounds[j]..bounds[j + 2]].clone(), 1, group)
                 j += 1
             }
             let k: u64 = 0
             while k + 3 <= n {
-                add_feature(mut out, tok[bounds[k]..bounds[k + 3]].clone(), 1)
+                add_feature(mut out, tok[bounds[k]..bounds[k + 3]].clone(), 1, group)
                 k += 1
             }
         }
+        group += 1
     }
     out
 }
@@ -236,8 +240,10 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
     let avg_len = if total_len / n > 0 { total_len / n } else { 1 }
 
     let scores: Vec<u64> = Vec.new()
+    let masks: Vec<u64> = Vec.new()
     i = 0
-    while i < n { scores.push(0); i += 1 }
+    while i < n { scores.push(0); masks.push(0); i += 1 }
+    let token_count: u64 = features[features.len() - 1].group + 1
 
     let fi: u64 = 0
     while fi < features.len() {
@@ -261,12 +267,28 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
                     + add_field_score(idf, f.weight, w_cues, 20000, r_bp)
                     + add_field_score(idf, f.weight, w_body, 10000, r_bp)
                 scores[i] = scores[i] + add
+                if add > 0 {
+                    if f.group < 63 { masks[i] = masks[i] | (1u64 << f.group) }
+                }
                 i += 1
             }
         }
         fi += 1
     }
 
+    let cov: Vec<u64> = Vec.new()
+    i = 0
+    while i < n {
+        let m0 = masks[i]
+        let c: u64 = 0
+        let t: u64 = 0
+        while t < token_count {
+            if (m0 & (1u64 << t)) != 0 { c += 1 }
+            t += 1
+        }
+        cov.push(if token_count > 0 { (c * 10000) / token_count } else { 0 })
+        i += 1
+    }
     // Initial activation a0: top 20 raw > 0, saturating at K_sat = 4.0.
     let a0: Vec<u64> = Vec.new()
     i = 0
@@ -295,11 +317,12 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
         a += 1
     }
     if m > 20 { m = 20 }
+    let k_sat = 40000 + n * 4000
     a = 0
     while a < m {
         let idx = order[a]
         let raw = scores[idx]
-        a0[idx] = (raw * 10000) / (raw + 40000)
+        a0[idx] = (raw * 10000) / (raw + k_sat)
         a += 1
     }
 
@@ -381,7 +404,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
         let best = a
         let b = a + 1
         while b < rn {
-            let ia = ranked_idx[a]
+            let ia = ranked_idx[best]
             let ib = ranked_idx[b]
             if ranks_before(all[ib], final_scores[ib], all[ia], final_scores[ia]) { best = b }
             b += 1
@@ -396,8 +419,10 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
     let s1 = final_scores[ranked_idx[0]]
     let s2 = if rn > 1 { final_scores[ranked_idx[1]] } else { 0 }
     let margin = (s1 * 10000) / (s2 + 100)
-    let status: Recognition = if s1 < 1800 { .Miss }
-        else if s1 >= 4500 && margin >= 13500 { .Recollected }
+    let cov1 = cov[ranked_idx[0]]
+    let is_miss = s1 < 4000 || (cov1 < 4000 && s1 < 7000)
+    let status: Recognition = if is_miss { .Miss }
+        else if s1 >= 4500 && margin >= 11000 { .Recollected }
         else { .Familiar }
     if status is .Miss { return Retrieval { status: .Miss, margin_bp: margin, results: Vec.new(), activations: Vec.new() } }
     let cap = match status {
@@ -413,6 +438,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
             seed: copy_seed(all[idx]),
             score_bp: final_scores[idx],
             inferred: a0[idx] == 0,
+            coverage_bp: cov[idx],
         })
         k += 1
     }
@@ -581,7 +607,7 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
     a = 0
     while a < ridx.len() {
         let idx = ridx[a]
-        results.push(RankedSeed { seed: work[idx].clone(), score_bp: r.results[a].score_bp, inferred: r.results[a].inferred })
+        results.push(RankedSeed { seed: work[idx].clone(), score_bp: r.results[a].score_bp, inferred: r.results[a].inferred, coverage_bp: r.results[a].coverage_bp })
         a += 1
     }
     Retrieval { status: r.status, margin_bp: r.margin_bp, results, activations: r.activations }
