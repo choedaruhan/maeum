@@ -216,8 +216,9 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   three paraphrases if the first search is thin.
 - `maeum recall --id s_0001` prints one seed and bumps it.
 - `maeum seeds [--json]` lists all seeds.
-- **Sleep consolidation (전식득지):** `maeum sleep` briefs carry up to 50 seeds (ordered by id,
-  bodies cut at 500 bytes) instead of the usual 10. The Thinker reviews them and may add `seeds`,
+- **Sleep consolidation (전식득지):** `maeum sleep` briefs carry up to 50 seeds (bodies cut at
+  500 bytes): roughly 3/5 are the usual top review by importance/tone/hits/recency, and the rest
+  favor seeds still lacking `cues` or `links` so enrichment reaches the whole store over cycles. The Thinker reviews them and may add `seeds`,
   `seed_ops` (`update` to merge/generalize, `forget` to let go), and `journal` ops; `candidates`
   stay empty. A sleep cycle with seed ops applies them after validation, then stores any new seeds.
 - When seeds exceed `memory_max_seeds`, `forget_excess` forgets the least valuable seeds first

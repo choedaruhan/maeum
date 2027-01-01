@@ -47,7 +47,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **분별(慧):** 씨앗마다 `importance`(1 note / 2 working / 3 core) — Thinker가 매기고 sleep에서 조정, 브리프 정렬·망각이 무게를 먼저 봄. `maeum learn --focus "<관심사>"`로 배우기 전에 무엇이 소중한지 묻고, 잡학은 버림
 - **평가 `maeum eval [--file <path>] [--json]`** — 상태 로컬의 `<state>/evals/retrieval.json`으로 검색 품질(Recall@3/5·MRR·연상 적중·miss 정확도·top5 노출)을 읽기 전용으로 측정
 - **메타인지 보정:** sleep 브리프의 `calibration` — `overrated`(importance 3인데 한 번도 recall 안 된 씨앗) · `underrated`(note인데 recall된 씨앗)을 Thinker가 점검해 승격/강등
-- **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`). 완료 시 시냅스 지연 감쇠·가지치기·항상성을 먼저 적용하고, 상태를 바꾸기 전 `<state>/snapshots/<seq>/`에 최근 7개 스냅샷을 남기며, 모든 변경은 `<state>/memory/history.jsonl`에 이력으로 남음
+- **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`). 브리프는 상위 검토(약 3/5)와 함께 **cues/links가 아직 없는 씨앗을 우선** 채워 넣어 여러 사이클에 걸쳐 전체를 보강한다. 완료 시 시냅스 지연 감쇠·가지치기·항상성을 먼저 적용하고, 상태를 바꾸기 전 `<state>/snapshots/<seq>/`에 최근 7개 스냅샷을 남기며, 모든 변경은 `<state>/memory/history.jsonl`에 이력으로 남음
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=버릇(씨앗 저장소)
 
 - 상태: `<state>/` — 마음의 집은 하네스와 별개로 **기본 `~/.maeum`** (`MAEUM_STATE`로 지정). 전부 사람이 읽는 JSON/JSONL.

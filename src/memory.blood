@@ -950,10 +950,40 @@ pub fn for_sleep_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs
         idx[best] = tmp
         a += 1
     }
-    let out: Vec<Seed> = Vec.new()
+    // Reserve ~3/5 of the brief for the usual top review, then fill the rest with
+    // seeds lacking cues or links so enrichment reaches the whole store over cycles.
+    let chosen: Vec<bool> = Vec.new()
+    i = 0
+    while i < n { chosen.push(false); i += 1 }
+    let order: Vec<u64> = Vec.new()
+    let core_target = (max_n * 3) / 5
+    let core_slots = if max_n > 0 && core_target < 1 { 1 } else { core_target }
     let k: u64 = 0
-    while k < n && k < max_n {
-        let s = all[idx[k]]
+    while k < n && k < core_slots {
+        order.push(idx[k])
+        chosen[idx[k]] = true
+        k += 1
+    }
+    let pass: u64 = 0
+    while pass < 2 && order.len() < max_n {
+        k = 0
+        while k < n && order.len() < max_n {
+            let ii = idx[k]
+            if !chosen[ii] {
+                let needs = all[ii].cues.len() == 0 || all[ii].links.len() == 0
+                if pass == 1 || needs {
+                    order.push(ii)
+                    chosen[ii] = true
+                }
+            }
+            k += 1
+        }
+        pass += 1
+    }
+    let out: Vec<Seed> = Vec.new()
+    let kk: u64 = 0
+    while kk < order.len() {
+        let s = all[order[kk]]
         out.push(Seed {
             id: s.id.clone(),
             title: s.title.clone(),
@@ -969,7 +999,7 @@ pub fn for_sleep_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs
             schema_version: s.schema_version,
             recent_recalls: s.recent_recalls.clone(),
         })
-        k += 1
+        kk += 1
     }
     out
 }

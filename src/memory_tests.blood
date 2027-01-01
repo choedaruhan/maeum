@@ -501,3 +501,27 @@ test "update_seed_full enforces link cap when preserving learned" {
         assert has_explicit
     }
 }
+
+test "sleep brief reserves slots for unenriched seeds" {
+    provide { std.sys.MemFs } {
+        let c1: Vec<str> = ["c1".clone()].to_vec()
+        let l1: Vec<str> = ["s_0099".clone()].to_vec()
+        let _ = maeum.memory.store_full_ext("/s", "core one", "b", "learn", 3, 0, c1, l1, 1)?
+        let _ = maeum.memory.store_full_ext("/s", "core two", "b", "learn", 3, 0, c1, l1, 2)?
+        let _ = maeum.memory.store_full_ext("/s", "core three", "b", "learn", 3, 0, c1, l1, 3)?
+        let nc: Vec<str> = Vec.new()
+        let nl: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "other four", "b", "learn", 1, 0, nc, nl, 4)?
+        let _ = maeum.memory.store_full_ext("/s", "other five", "b", "learn", 1, 0, nc, nl, 5)?
+        let _ = maeum.memory.store_full_ext("/s", "other six", "b", "learn", 1, 0, nc, nl, 6)?
+        let list = maeum.memory.for_sleep_brief("/s", 3, 500)?
+        assert list.len() == 3
+        assert list[0].cues.len() == 1
+        let ids: Vec<str> = Vec.new()
+        for s in list { ids.push(s.id.clone()) }
+        assert ids.contains("s_0006")
+        assert ids.contains("s_0005")
+        assert !ids.contains("s_0001")
+        assert !ids.contains("s_0002")
+    }
+}
