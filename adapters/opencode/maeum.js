@@ -144,6 +144,7 @@ function extractText(args) {
     if (!a || typeof a !== "object") continue;
     if (typeof a.text === "string") return a.text;
     if (typeof a.prompt === "string") return a.prompt;
+    if (a.prompt && typeof a.prompt === "object" && typeof a.prompt.text === "string") return a.prompt.text;
     if (a.message && typeof a.message.text === "string") return a.message.text;
     const p = textOf(a.parts);
     if (p) return p;
