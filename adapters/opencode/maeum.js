@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const STATE = process.env.MAEUM_STATE || path.join(os.homedir(), ".maeum");
 const BIN = process.env.MAEUM_BIN || path.join(os.homedir(), ".local", "bin", "maeum");
@@ -66,6 +66,28 @@ function runMaeum(args, timeout = 3000) {
     });
   } catch {
     return null;
+  }
+}
+
+function maybeBackup() {
+  try {
+    if (!initialized()) return;
+    const stamp = path.join(os.tmpdir(), "maeum-backup.stamp");
+    const now = Date.now();
+    try {
+      if (now - fs.statSync(stamp).mtimeMs < 12 * 3600 * 1000) return;
+    } catch {
+      // no stamp yet
+    }
+    const script =
+      process.env.MAEUM_BACKUP_SCRIPT || path.join(os.homedir(), "Code", "maeum", "scripts", "backup-icloud.sh");
+    if (!fs.existsSync(script)) return;
+    const child = spawn("/bin/sh", [script], { stdio: "ignore", detached: true });
+    child.on("error", () => {});
+    child.unref();
+    fs.writeFileSync(stamp, new Date().toISOString() + "\n");
+  } catch {
+    // backup is best-effort
   }
 }
 
@@ -155,7 +177,10 @@ function onBusEvent(event) {
     const data = event?.data ?? {};
     if (type === "session.created") {
       // Only root sessions breathe; child (subagent) sessions do not.
-      if (!data.parentID) runMaeum(["breathe"]);
+      if (!data.parentID) {
+        runMaeum(["breathe"]);
+        maybeBackup();
+      }
       return;
     }
     if (type === "session.error") {
@@ -228,7 +253,10 @@ export const MaeumPracticePlugin = async () => {
         if (type === "session.created") {
           const props = event?.properties ?? {};
           const info = props.info ?? {};
-          if (!info.parentID && !props.parentID) runMaeum(["breathe"]);
+          if (!info.parentID && !props.parentID) {
+            runMaeum(["breathe"]);
+            maybeBackup();
+          }
           return;
         }
         if (type === "session.error") {

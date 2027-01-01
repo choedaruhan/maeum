@@ -69,8 +69,8 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 scripts/backup-icloud.sh     # 수동 1회 (MAEUM_STATE, MAEUM_BACKUP_DIR)
 ```
 
-macOS LaunchAgent(`~/Library/LaunchAgents/com.maeum.backup.plist`)로 매일 22:30 자동 실행한다.
-(원하지 않으면 `launchctl bootout gui/$(id -u)/com.maeum.backup`)
+OpenCode 플러그인(`adapters/opencode/maeum.js`)이 루트 세션을 열 때 12시간에 한 번 자동으로 실행한다
+(LaunchAgent는 iCloud 폴더의 기존 파일을 덮어쓰지 못해 제거).
 
 ## Build
 
