@@ -14,13 +14,13 @@ v1은 그 몸에 **마음**을 넣는다.
 
 - 바깥 스킬·문서는 더 이상 라우팅/로드 대상이 아니다. **한 번 읽어 자기 언어로 소화(증류)하고
   원본은 버린다.**
-- 소화한 것은 마음이 **직접 쓴 기억(경험 씨앗, seed)** 으로 쌓인다.
-- 기억은 필요할 때 **꺼내 보고(recall)**, 일반화된 것은 하네스의 몸(관리 블록)에 **체화**된다.
+- 소화한 것은 마음이 **직접 쓴 버릇(경험 씨앗, seed)** 으로 쌓인다.
+- 버릇은 필요할 때 **꺼내 보고(recall)**, 일반화된 것은 하네스의 몸(관리 블록)에 **체화**된다.
 - 정신작용의 구분은 불교의 **팔식(八識)** 을 기관 지도로 삼는다(은유·설계 어휘로만; 교리 구현 아님).
 
 핵심 문장 두 개:
 
-> **꺼내 보는 것은 언제나 자기가 쓴 기억뿐이다.**
+> **꺼내 보는 것은 언제나 자기가 쓴 버릇뿐이다.**
 > **원본 스킬은 소화한 뒤 버린다.**
 
 ## 2. 팔식 → 마음의 기관
@@ -28,9 +28,9 @@ v1은 그 몸에 **마음**을 넣는다.
 | 식 | 뜻 | 마음에서 | v0 자산 |
 | --- | --- | --- | --- |
 | 전5식 (前五識) | 감각 | **오문(五門) 관찰**: 작업 이벤트·실패·피드백·드롭 파일을 받아들이는 감각 기관 | `events.ingest`, `events.jsonl` |
-| 제6 의식 (意識) | 분별·추리 | **사고(Thinker)**: 질문·가설·후보와 기억(씨앗)을 쓰는 작용 | `Thinker.AgentInbox`, `response` |
-| 제7 말나식 (末那識) | 자기참조 | **자기모델**: 언제나 자기 것(관리 블록·기억·버전)을 대상으로 안다. 브리프의 `harness`/`journal`/`versions`/`seeds`, `recall`은 자기 기억만 찾는다 | 브리프, `versions`, `journal` |
-| 제8 아뢰야식 (阿賴耶識) | 저장창고 | **기억**: 씨앗(seed) 저장소. 훈습(薰習)=학습이 씨앗을 심음, 현현=recall·체화로 다시 나타남, 종자(種子)=경험 노트 | 신규 `memory` |
+| 제6 의식 (意識) | 분별·추리 | **사고(Thinker)**: 질문·가설·후보와 버릇(씨앗)을 쓰는 작용 | `Thinker.AgentInbox`, `response` |
+| 제7 말나식 (末那識) | 자기참조 | **자기모델**: 언제나 자기 것(관리 블록·버릇·버전)을 대상으로 안다. 브리프의 `harness`/`journal`/`versions`/`seeds`, `recall`은 자기 버릇만 찾는다 | 브리프, `versions`, `journal` |
+| 제8 아뢰야식 (阿賴耶識) | 저장창고 | **버릇**: 씨앗(seed) 저장소. 훈습(薰習)=학습이 씨앗을 심음, 현현=recall·체화로 다시 나타남, 종자(種子)=경험 노트 | 신규 `memory` |
 
 (오온·십이처·십팔계·심소·17찰나는 쓰지 않는다. 팔식만.)
 
@@ -39,14 +39,14 @@ v1은 그 몸에 **마음**을 넣는다.
 1. **스킬은 로드하지 않는다.** 원본 스킬·문서를 검색/조회/프롬프트 주입하는 기능을 두지 않는다.
 2. **학습 재료는 한 번 읽고 소화한 뒤 버린다.** 마음은 원본을 보관·색인하지 않는다.
    (원본 파일 자체의 삭제는 사람 몫 — 비목표)
-3. **꺼내 보는 것은 자기가 쓴 기억뿐.** `recall`/`seeds`는 `memory/seeds/`만 대상으로 한다.
+3. **꺼내 보는 것은 자기가 쓴 버릇뿐.** `recall`/`seeds`는 `memory/seeds/`만 대상으로 한다.
 4. **경험은 작게.** 씨앗 수·본문 길이 예산을 두고, 넘치면 잊는다(가지치기).
 5. **체화는 기존 규율로.** 관리 블록(rule)으로의 반영은 v0의 격리·검증(`checks`)·버전·되돌리기를 그대로 탄다.
-6. **단순함.** 구조 변경·자기 코드 수정·스킬 라우팅 없음. 새 기관은 "기억"과 "학습" 둘뿐이다.
+6. **단순함.** 구조 변경·자기 코드 수정·스킬 라우팅 없음. 새 기관은 "버릇"과 "학습" 둘뿐이다.
 
 ## 4. 설계
 
-### 4.1 기억: 씨앗(seeds)
+### 4.1 버릇: 씨앗(seeds)
 
 `<state>/memory/seeds/<id>.json` — 한 씨앗 = 한 파일.
 
@@ -72,7 +72,7 @@ v1은 그 몸에 **마음**을 넣는다.
 - 잊음(`forget_excess(state, max_seeds, protect_ids)`)의 희생자 순서(가장 덜 소중한 것부터):
   `hits` 오름차순 → `last_recalled_at` 오름차순(없음이 가장 먼저) → `created_at` 오름차순(오래된 것 먼저)
   → `id` 오름차순. **`protect_ids`(이번에 저장한 씨앗들)는 다른 씨앗이 남아 있는 한 희생자로 고르지 않는다**
-  — 그래야 기억이 가득 찬 뒤에도 새로 배운 것이 남는다. 보호할 씨앗만 남았는데도 초과하면 그때는 배치 안에서
+  — 그래야 버릇이 가득 찬 뒤에도 새로 배운 것이 남는다. 보호할 씨앗만 남았는데도 초과하면 그때는 배치 안에서
   같은 순서로 잊는다.
 
 ### 4.2 학습 `maeum learn <path>...`
@@ -110,18 +110,18 @@ v1은 그 몸에 **마음**을 넣는다.
   길이 초과는 cycle이 막는다(`last_error: "seed_too_large"`, Failed, pending 유지).
 - `Response` 구조체에 `seeds: Vec<SeedDraft>` 추가. `SeedDraft { title, body }`는 `maeum.model`.
 
-### 4.4 기억 꺼내기 `maeum recall`
+### 4.4 버릇 꺼내기 `maeum recall`
 
 - `maeum recall "<질의>" [--limit N]`
   - 질의를 공백으로 나눈 토큰(ASCII 소문자화)마다: title에 있으면 +2, body에 있으면 +1.
   - 점수 0인 씨앗은 제외. 점수 내림차순 → `hits` 내림차순 → `id` 오름차순. 상위 `limit`(기본 `recall_default_limit` = 5).
-  - 꺼낸 씨앗은 `hits += 1`, `last_recalled_at = now` 로 저장(사용된 기억).
+  - 꺼낸 씨앗은 `hits += 1`, `last_recalled_at = now` 로 저장(사용된 버릇).
   - 출력: 씨앗마다 `[s_0001] title (hits N)` 줄 + 빈 줄 + 본문 + 빈 줄. 없으면 `no memories`.
 - `maeum recall --id <seed-id>`: 한 씨앗의 본문 전체(역시 hits 갱신). 없으면 stderr 오류 + exit 1.
 - `maeum seeds [--json]`: 전체 씨앗 목록 — 기본 `[id] title (hits N)` 줄들, `--json`은 씨앗 객체 배열.
 - 두 명령 모두 `--harness`(정책의 harness와 같을 때만)와 `MAEUM_STATE` 규칙을 다른 명령과 똑같이 따른다.
 
-### 4.5 브리프의 기억 (제7식 자기모델)
+### 4.5 브리프의 버릇 (제7식 자기모델)
 
 - 모든 mode의 브리프에 `seeds`: §4.1 정렬의 상위 `min(10, 전체)` 씨앗. 각 `{id, title, body}` — body는 500바이트에서 UTF-8 경계로 잘라 넣는다.
 - 브리프 `instructions`에 "기존 seeds와 겹치지 않는 새 씨앗을 쓰라"를 덧붙인다.
@@ -163,7 +163,7 @@ v1은 그 몸에 **마음**을 넣는다.
 - `memory`: store가 id를 이어 증가시키는지(잊은 뒤에도 `forgotten.jsonl`의 최대 번호 다음부터)·파일 형식, `score` 순수 함수, recall 정렬·limit·hit 갱신·`last_recalled_at` 갱신, `--id`, `forget_excess` 희생자 순서(hits 오름차 → last_recalled_at 오름(없음 먼저) → created_at 오름 → id 오름)와 보호(같은 배치 씨앗은 다른 씨앗이 남아 있는 한 안 잊힘), `forgotten.jsonl`, 예산 내 무시.
 - `learn`: 재료 수집(디렉터리 재귀 `.md`, 정렬, 깊이 6, 숨김/node_modules 제외), 파일 수/바이트 초과 오류, 없는 경로 오류.
 - `response`: `seeds` 파싱, `BadSeed`, learn+sleep의 candidates 금지(`CandidatesNotAllowed`/`SleepHasCandidates`).
-- `cycle`: learn pending(브리프에 materials·harness·journal·versions·seeds·instructions, `events`는 `[]`, `events.jsonl` 무변경) → 응답 → `Learned{stored,forgotten}`, Done 후 learn 브리프 삭제, candidates 있으면 Failed+pending 유지, 잘못된 seed(pending 유지), seeds 길이 초과(Failed, `seed_too_large`), 가득 찬 기억에 새 씨앗을 넣으면 오래된 비보호 씨앗이 먼저 잊히고 새 씨앗은 남음, breathe 응답의 seeds 저장, 브리프 `seeds` 상위 10·body 500바이트 절단.
+- `cycle`: learn pending(브리프에 materials·harness·journal·versions·seeds·instructions, `events`는 `[]`, `events.jsonl` 무변경) → 응답 → `Learned{stored,forgotten}`, Done 후 learn 브리프 삭제, candidates 있으면 Failed+pending 유지, 잘못된 seed(pending 유지), seeds 길이 초과(Failed, `seed_too_large`), 가득 찬 버릇에 새 씨앗을 넣으면 오래된 비보호 씨앗이 먼저 잊히고 새 씨앗은 남음, breathe 응답의 seeds 저장, 브리프 `seeds` 상위 10·body 500바이트 절단.
 - `policy`: 새 필드 기본값·왕복.
 - `cli`: `learn` pending 출력→응답 후 완료, pending일 때 경로 인자 없이 재개(경로 인자 주면 exit 2)·경로 없이 새 사이클 시도 exit 2·경로/예산 오류 exit 1, `recall` 출력·hit, `seeds`/`--json`, `status`의 `seeds: n`.
 - 회귀: v0 테스트 전부 green 유지.
@@ -186,9 +186,9 @@ v1은 그 몸에 **마음**을 넣는다.
 - 구조 변경·자기 코드 수정, judge/eval/label, 데몬, 네트워크
 
 **안티골 (이러면 실패)**
-- 기억이 무한정 커짐 → 예산과 잊음으로 차단
-- 원본 스킬이 기억인 척 섞임 → 씨앗은 "마음이 직접 쓴 것"만
-- 기억이 체크·격리·되돌리기 규율 밖에서 하네스를 바꿈 → 체화는 기존 rule 후보 경로만
+- 버릇이 무한정 커짐 → 예산과 잊음으로 차단
+- 원본 스킬이 버릇인 척 섞임 → 씨앗은 "마음이 직접 쓴 것"만
+- 버릇이 체크·격리·되돌리기 규율 밖에서 하네스를 바꿈 → 체화는 기존 rule 후보 경로만
 - 학습 재료가 상태에 영원히 남음 → learn 브리프는 Done 시 삭제
 
 ## 6. 빌더에게 남기는 것

@@ -14,11 +14,11 @@
 ## 2. 인지과학·인지 아키텍처
 
 - **인지 아키텍처**: ACT-R, Soar, LIDA, CLARION (Newell, *Unified Theories of Cognition*; Kotseruba & Tsotsos, "40 years of cognitive architectures").
-  - **ACT-R**: 선언적 기억(조각/activation) + 절차적 기억(생산규칙) + 작업기억 버퍼(goal/retrieval/imaginal 등). 활성도(activation)로 인출.
-  - **Soar**: 작업기억 + 생산규칙. **청킹(chunking)** — 문제 해결 결과를 새 규칙으로 컴파일해 다음에는 자동으로.
+  - **ACT-R**: 선언적 버릇(조각/activation) + 절차적 버릇(생산규칙) + 작업버릇 버퍼(goal/retrieval/imaginal 등). 활성도(activation)로 인출.
+  - **Soar**: 작업버릇 + 생산규칙. **청킹(chunking)** — 문제 해결 결과를 새 규칙으로 컴파일해 다음에는 자동으로.
   - **LIDA**: 인지 주기(cognitive cycle ≈ 260–390ms): perceive → attend → broadcast → retrieve → act → learn.
-- **작업기억** (Baddeley & Hitch): 중앙집행기 + 음운루프 + 시공간잽이 + 에피소드 버퍼, 용량 제한.
-- **장기기억 분류**: 일화(episodic) / 의미(semantic) / 절차(procedural).
+- **작업버릇** (Baddeley & Hitch): 중앙집행기 + 음운루프 + 시공간잽이 + 에피소드 버퍼, 용량 제한.
+- **장기버릇 분류**: 일화(episodic) / 의미(semantic) / 절차(procedural).
 - **전역 작업공간 이론(GWT)** (Baars; Dehaene): 의식 = 정보가 전역 작업공간에 방송되어 여러 모듈이 접근하는 것. 주의 경쟁에서 이긴 내용이 의식에 오른다.
 - **예측처리/예측코딩** (Friston, Clark): 뇌는 예측 기계, 예측 오차 최소화; 자유에너지.
 - **이중과정 이론** (Kahneman): System 1(빠름·자동·무의식) / System 2(느림·노력·통제).
@@ -29,10 +29,10 @@
 | 정신작용 | 모델 | 마음 |
 | --- | --- | --- |
 | 감각·지각 | 전5식, 五門 | `events`(오문 관찰 — 도구 실패·세션 오류·드롭 파일) |
-| 작업기억·전역 작업공간 | Baddeley, GWT, LIDA 지각→주의→방송 | `brief` — 한 호흡의 무대(용량 제한: events 50, seeds 10/50) |
+| 작업버릇·전역 작업공간 | Baddeley, GWT, LIDA 지각→주의→방송 | `brief` — 한 호흡의 무대(용량 제한: events 50, seeds 10/50) |
 | 주의·현저성 | GWT 주의 경쟁, ACT-R activation | `importance`(1~3), `focus`, `hits`, `last_recalled_at` |
-| 장기기억(의미·일화) | semantic/episodic | 씨앗(`memory/seeds`), 일지(`journal`) |
-| 절차기억 | procedural | 하네스 관리 블록·`skills/maeum` (체화된 규칙) |
+| 장기버릇(의미·일화) | semantic/episodic | 씨앗(`memory/seeds`), 일지(`journal`) |
+| 절차버릇 | procedural | 하네스 관리 블록·`skills/maeum` (체화된 규칙) |
 | 학습·청킹 | Soar chunking, 훈습 | `learn` 증류 → 씨앗; `learn --focus` |
 | 수면 통합 | systems consolidation (replay, 가지치기) | `sleep` + `seed_ops`(승격·병합·망각) |
 | 예측오차·고(苦) | 예측처리, 사성제 고 | 실패 이벤트, `checks` 기준선·검증 |
@@ -42,9 +42,9 @@
 
 ## 4. 아직 비어 있는 자리 (다음 후보)
 
-1. **작업기억의 ‘방송’**: 지금 brief는 매 호흡 새로 만들어지지만, 주의 경쟁(어떤 씨앗이 무대에 오를지)이 단순 정렬이다. focus+열린 질문+최근 사건으로 recall한 씨앗을 함께 올리는 “주의 경쟁”을 강화.
+1. **작업버릇의 ‘방송’**: 지금 brief는 매 호흡 새로 만들어지지만, 주의 경쟁(어떤 씨앗이 무대에 오를지)이 단순 정렬이다. focus+열린 질문+최근 사건으로 recall한 씨앗을 함께 올리는 “주의 경쟁”을 강화.
 2. ~~정서·가치(受·想·行의 受)~~ (완료): 씨앗 `tone`(0 neutral·1 prefer·2 caution) 추가 — 같은 importance면 tone이 큰 씨앗이 먼저.
-3. ~~절차기억과 선언기억의 분리~~ (완료): 지시문·문서로 분리 — 씨앗=선언기억, 관리 블록·스킬=절차기억(검증된 `rule`/`skill` 후보로만).
+3. ~~절차버릇과 선언버릇의 분리~~ (완료): 지시문·문서로 분리 — 씨앗=선언버릇, 관리 블록·스킬=절차버릇(검증된 `rule`/`skill` 후보로만).
 4. ~~예측오차의 환류~~ (완료): 체크로 거부된 후보는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낌.
 5. ~~메타인지 보정~~ (완료): sleep 브리프 `calibration`(overrated/underrated) + 지시문으로 importance와 hits의 어긋남을 점검.
 6. ~~인지 주기(LIDA) 대응~~ (완료): 아래 5절 참고.
@@ -58,7 +58,7 @@ LIDA의 인지 주기(perceive → attend → broadcast → retrieve/remember �
 | perceive | 전5식·촉 | `events` 수집 (드롭 파일·`events.record`, prediction_error 포함) |
 | attend | 작의·현저성 | **주의 경쟁**: importance → tone → hits → 최신성 + focus·열린 질문·최근 사건 질의(`memory.search`) → brief `seeds`/`attention` |
 | broadcast | 전역 작업공간 | `inbox/brief-<n>.json`을 Thinker에게 방송 (전역 작업공간) |
-| remember | 상·사 | Thinker가 journal op·`seeds`(importance·tone·`cues` 인출 단서·`links` 연결)로 기억 갱신 |
+| remember | 상·사 | Thinker가 journal op·`seeds`(importance·tone·`cues` 인출 단서·`links` 연결)로 버릇 갱신 |
 | act | 행·사 | `candidates` → 격리(`quarantine`) → `checks` 선택 → `apply` (검증 통과만) |
 | learn | 훈습 | `learn` 증류·`versions` 기록·`prediction_error` 사건 환류 → 다음 호흡의 perceive로 |
 | (수면) | 적정·수면 통합 | `sleep`: `seed_ops`(승격·병합·망각) + 메타인지 `calibration`(overrated/underrated) |
