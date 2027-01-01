@@ -62,7 +62,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|seeds> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|seeds|eval> [options]")
     2
 }
 
@@ -625,6 +625,52 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
     }
 }
 
+priv fn run_eval(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let json = false
+    let file_opt: Option<str> = .None
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            json = true
+            i += 1
+        } else if a == "--file" {
+            if i + 1 >= args.len() { return usage("--file needs a value") }
+            file_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else {
+            return usage("unknown argument: ${a}")
+        }
+    }
+    let path = file_opt ?? std.path.join(state, "evals/retrieval.json")
+    let now = std.sys.Clock.now()
+    let r = maeum.evalrun.run(state, path, now)
+    match r {
+        .Err(msg) => {
+            err("maeum: ${msg}")
+            1
+        }
+        .Ok(sum) => {
+            if json {
+                let text = std.json.encode<maeum.evalrun.EvalSummary>(sum)
+                text.push("\n")
+                out(text)
+                return 0
+            }
+            for o in sum.outcomes {
+                let mark = if o.passed { "pass" } else { "fail" }
+                out("${mark} ${o.id} ${o.status}\n")
+            }
+            out("total ${sum.total} passed ${sum.passed} recall3 ${sum.recall3_bp} recall5 ${sum.recall5_bp} mrr ${sum.mrr_bp} associative ${sum.associative_hit_bp} miss ${sum.miss_accuracy_bp} exposure ${sum.top5_exposure_bp}\n")
+            0
+        }
+    }
+}
+
 priv fn run_seeds(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let json = false
     let i: u64 = 2
@@ -674,5 +720,6 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if cmd == "journal" { return run_journal(args, state, p) }
     if cmd == "revert" { return run_revert(args, state, p) }
     if cmd == "sleep" { return run_sleep(args, state, p) }
+    if cmd == "eval" { return run_eval(args, state, p) }
     usage("unknown command: ${cmd}")
 }

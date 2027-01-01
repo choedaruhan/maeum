@@ -1,0 +1,202 @@
+namespace maeum.evalrun
+
+@derive(std.Eq, std.Show)
+pub struct EvalCase {
+    pub id: str,
+    pub category: str,
+    pub query: str,
+    pub must_include_top3: Vec<str>,
+    pub must_include_top5: Vec<str>,
+    pub bonus_associative: Vec<str>,
+    pub must_not_top3: Vec<str>,
+    pub expected_status: str,
+    pub shift_days: u64,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct EvalOutcome {
+    pub id: str,
+    pub passed: bool,
+    pub status: str,
+    pub top3: Vec<str>,
+    pub expected_status_ok: bool,
+    pub missing_top3: Vec<str>,
+    pub missing_top5: Vec<str>,
+    pub forbidden_top3: Vec<str>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct EvalSummary {
+    pub total: u64,
+    pub passed: u64,
+    pub recall3_bp: u64,
+    pub recall5_bp: u64,
+    pub mrr_bp: u64,
+    pub associative_hit_bp: u64,
+    pub miss_accuracy_bp: u64,
+    pub top5_exposure_bp: u64,
+    pub outcomes: Vec<EvalOutcome>,
+}
+
+pub fn parse_cases(text: str) -> Vec<EvalCase> {
+    let out: Vec<EvalCase> = Vec.new()
+    let pv = maeum.jsonutil.parse(text)
+    if pv is .None { return out }
+    let v = pv ?? std.json.Value.Null
+    match maeum.jsonutil.field(v, "cases") {
+        .List { items } => {
+            for it in items.slice(0, items.len()) {
+                if !std.json.Value.is_object(it) { continue }
+                let id = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "id")) ?? ""
+                let query = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "query")) ?? ""
+                if id.len() == 0 || query.len() == 0 { continue }
+                let category = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "category")) ?? ""
+                let expected = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "expected_status")) ?? "recollected".clone()
+                let shift = maeum.jsonutil.as_u64(maeum.jsonutil.field(it, "shift_days")) ?? 0
+                let m3: Vec<str> = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(it, "must_include_top3")) ?? Vec.new()
+                let m5: Vec<str> = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(it, "must_include_top5")) ?? Vec.new()
+                let bonus: Vec<str> = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(it, "bonus_associative")) ?? Vec.new()
+                let forbid: Vec<str> = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(it, "must_not_top3")) ?? Vec.new()
+                out.push(EvalCase {
+                    id, category, query,
+                    must_include_top3: m3,
+                    must_include_top5: m5,
+                    bonus_associative: bonus,
+                    must_not_top3: forbid,
+                    expected_status: expected,
+                    shift_days: shift,
+                })
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+priv fn div_bp(num: u64, den: u64) -> u64 {
+    if den == 0 { return 0 }
+    (num * 10000 + den / 2) / den
+}
+
+pub fn run(state: str, cases_path: str, now_ns: u64) -> Result<EvalSummary, str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(cases_path) catch { _ => return .Err("cannot read cases".clone()) }
+    let cases = parse_cases(text)
+    let outcomes: Vec<EvalOutcome> = Vec.new()
+    let total = cases.len()
+    let passed: u64 = 0
+    let r3_num: u64 = 0
+    let r3_den: u64 = 0
+    let r5_num: u64 = 0
+    let r5_den: u64 = 0
+    let mrr_sum: u64 = 0
+    let mrr_den: u64 = 0
+    let assoc_num: u64 = 0
+    let assoc_den: u64 = 0
+    let miss_num: u64 = 0
+    let miss_den: u64 = 0
+    let seen_ids: Vec<str> = Vec.new()
+    let seen_counts: Vec<u64> = Vec.new()
+    let total_top: u64 = 0
+    for c in cases {
+        let when = now_ns + c.shift_days * maeum.fixed.DAY_NS
+        let ret = maeum.retrieval.retrieve(state, c.query, 5, when) catch { _ => return .Err("retrieve failed".clone()) }
+        let status = maeum.retrieval.status_str(ret.status)
+        let top: Vec<str> = Vec.new()
+        for it in ret.results { top.push(it.seed.id.clone()) }
+        let top3: Vec<str> = Vec.new()
+        let n3 = if top.len() < 3 { top.len() } else { 3 }
+        let k: u64 = 0
+        while k < n3 { top3.push(top[k].clone()); k += 1 }
+        let missing3: Vec<str> = Vec.new()
+        for id in c.must_include_top3 {
+            if !top3.contains(id) { missing3.push(id.clone()) }
+        }
+        let missing5: Vec<str> = Vec.new()
+        for id in c.must_include_top5 {
+            if !top.contains(id) { missing5.push(id.clone()) }
+        }
+        let forbidden: Vec<str> = Vec.new()
+        for id in c.must_not_top3 {
+            if top3.contains(id) { forbidden.push(id.clone()) }
+        }
+        let status_ok = status == c.expected_status
+        let ok = status_ok && missing3.len() == 0 && missing5.len() == 0 && forbidden.len() == 0
+        if ok { passed += 1 }
+        if c.must_include_top3.len() > 0 {
+            r3_den += 1
+            if missing3.len() == 0 { r3_num += 1 }
+        }
+        if c.must_include_top5.len() > 0 {
+            r5_den += 1
+            if missing5.len() == 0 { r5_num += 1 }
+        }
+        // MRR: first expected id in top5
+        let has_expected = c.must_include_top3.len() + c.must_include_top5.len() > 0
+        if has_expected {
+            mrr_den += 1
+            let best_rank: u64 = 0
+            let t: u64 = 0
+            while t < top.len() {
+                let id = top[t]
+                let want = c.must_include_top3.contains(id) || c.must_include_top5.contains(id)
+                if want && best_rank == 0 { best_rank = t + 1 }
+                t += 1
+            }
+            if best_rank == 1 { mrr_sum += 10000 }
+            else if best_rank == 2 { mrr_sum += 5000 }
+            else if best_rank == 3 { mrr_sum += 3333 }
+            else if best_rank == 4 { mrr_sum += 2500 }
+            else if best_rank == 5 { mrr_sum += 2000 }
+        }
+        if c.bonus_associative.len() > 0 {
+            assoc_den += 1
+            let hit = false
+            for id in c.bonus_associative {
+                if top.contains(id) { hit = true }
+            }
+            if hit { assoc_num += 1 }
+        }
+        if c.expected_status == "miss" {
+            miss_den += 1
+            if status == "miss" { miss_num += 1 }
+        }
+        for id in top {
+            total_top += 1
+            let idx: u64 = 0
+            let found = false
+            while idx < seen_ids.len() {
+                if seen_ids[idx] == id { seen_counts[idx] = seen_counts[idx] + 1; found = true }
+                idx += 1
+            }
+            if !found { seen_ids.push(id.clone()); seen_counts.push(1) }
+        }
+        outcomes.push(EvalOutcome {
+            id: c.id.clone(),
+            passed: ok,
+            status: status,
+            top3,
+            expected_status_ok: status_ok,
+            missing_top3: missing3,
+            missing_top5: missing5,
+            forbidden_top3: forbidden,
+        })
+    }
+    let max_seen: u64 = 0
+    let i: u64 = 0
+    while i < seen_counts.len() {
+        if seen_counts[i] > max_seen { max_seen = seen_counts[i] }
+        i += 1
+    }
+    let exposure = div_bp(max_seen, total_top)
+    .Ok(EvalSummary {
+        total,
+        passed,
+        recall3_bp: div_bp(r3_num, r3_den),
+        recall5_bp: div_bp(r5_num, r5_den),
+        mrr_bp: if mrr_den == 0 { 0 } else { (mrr_sum + mrr_den / 2) / mrr_den },
+        associative_hit_bp: div_bp(assoc_num, assoc_den),
+        miss_accuracy_bp: div_bp(miss_num, miss_den),
+        top5_exposure_bp: exposure,
+        outcomes,
+    })
+}

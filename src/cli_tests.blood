@@ -350,3 +350,19 @@ test "recall --json returns memories for a question" {
         }
     }
 }
+
+test "eval command reports json and fails on missing file" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "Dark mode colors", "contrast tips", "learn", 100)?
+        std.sys.Fs.make_dir_all("/st/evals")?
+        std.sys.write_text("/st/evals/retrieval.json", r#"{"cases":[{"id":"c1","query":"dark colors","expected_status":"recollected","must_include_top3":["s_0001"]}]}"#)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "eval", "--json"].to_vec()) == 0
+        let v = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "total")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "passed")) ?? 0) == 1
+        assert maeum.cli.run(["maeum", "eval", "--file", "/st/evals/none.json"].to_vec()) == 1
+    }
+}

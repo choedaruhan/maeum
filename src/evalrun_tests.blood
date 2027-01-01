@@ -1,0 +1,47 @@
+namespace maeum.evalrun
+
+test "eval parse cases defaults and skips malformed" {
+    let text = r#"{"cases":[{"id":"c1","query":"q","must_include_top3":["s_0001"]},{"id":"","query":"q"},{"id":"c3"},{"id":"c4","query":"q2","shift_days":3}]}"#
+    let cs = maeum.evalrun.parse_cases(text)
+    assert cs.len() == 2
+    assert cs[0].id == "c1"
+    assert cs[0].expected_status == "recollected"
+    assert cs[0].shift_days == 0
+    assert cs[0].must_include_top3.len() == 1
+    assert cs[1].shift_days == 3
+    assert maeum.evalrun.parse_cases("bad").len() == 0
+}
+
+test "eval run computes pass and metrics and is read-only" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        std.sys.Fs.remove("/s/memory/history.jsonl")?
+        std.sys.Fs.make_dir_all("/s/evals")?
+        let cases = r#"{"cases":[
+          {"id":"c1","query":"dark colors","expected_status":"recollected","must_include_top3":["s_0001"],"must_include_top5":["s_0001"],"bonus_associative":["s_0001"]},
+          {"id":"c2","query":"dark colors","expected_status":"miss"},
+          {"id":"c3","query":"zzz","expected_status":"miss"},
+          {"id":"c4","query":"dark colors","expected_status":"recollected","must_not_top3":["s_0001"]}
+        ]}"#
+        std.sys.write_text("/s/evals/retrieval.json", cases)?
+        let sum = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200)
+        let r = match sum { .Ok(v) => v, .Err(_) => return }
+        assert r.total == 4
+        assert r.passed == 2
+        assert r.recall3_bp == 10000
+        assert r.recall5_bp == 10000
+        assert r.mrr_bp == 10000
+        assert r.associative_hit_bp == 10000
+        assert r.miss_accuracy_bp == 5000
+        assert r.top5_exposure_bp == 10000
+        assert r.outcomes[0].passed
+        assert !r.outcomes[1].passed
+        assert r.outcomes[1].expected_status_ok == false
+        assert r.outcomes[3].forbidden_top3.len() == 1
+        let all = maeum.memory.load_all("/s")?
+        assert all[0].hits == 0
+        assert !(std.sys.Fs.exists("/s/memory/history.jsonl") catch { _ => false })
+        let missing = maeum.evalrun.run("/s", "/s/evals/nope.json", 200)
+        match missing { .Ok(_) => assert false, .Err(e) => assert e == "cannot read cases" }
+    }
+}
