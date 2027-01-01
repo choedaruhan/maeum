@@ -12,34 +12,47 @@ pub fn sat_bp(x: u64) -> u64 {
 }
 
 pub fn idf_bp(n: u64, df: u64) -> u64 {
-    if n == 0 { return 0 }
-    let x = (n * BP) / (df + 1)
-    if x > 60000 { 60000 } else { x }
+    if n == 0 || df > n { return 0 }
+    let num = ((n - df) * 2 + 1) * BP
+    let den = df * 2 + 1
+    let ratio_bp = num / den + BP
+    let l = ln_bp(ratio_bp)
+    if l <= 0 { return 0 }
+    let v = l.to_u64() * 2
+    if v > 120000 { 120000 } else { v }
 }
 
-pub fn decay_bp(weight_bp: u64, elapsed_days: u64, half_life_days: u64) -> u64 {
+pub fn decay_ns_bp(weight_bp: u64, elapsed_ns: u64, half_life_days: u64) -> u64 {
     if weight_bp == 0 { return 0 }
-    if elapsed_days == 0 || half_life_days == 0 { return weight_bp }
+    if elapsed_ns == 0 || half_life_days == 0 { return weight_bp }
+    let ticks = (elapsed_ns * 32) / DAY_NS
+    if ticks == 0 { return weight_bp }
     let w = weight_bp
-    let full = elapsed_days / half_life_days
+    let half_ticks = half_life_days * 32
+    let full = ticks / half_ticks
     let q = if full > 20 { 20 } else { full }
     let i: u64 = 0
     while i < q {
         w = w / 2
         i += 1
     }
-    let rem = elapsed_days % half_life_days
+    let rem = ticks % half_ticks
     if rem == 0 || w == 0 { return w }
-    let step = (rem * 8) / half_life_days
-    let fac: u64 = if step == 0 { 10000 }
-        else if step == 1 { 9170 }
-        else if step == 2 { 8409 }
-        else if step == 3 { 7711 }
-        else if step == 4 { 7071 }
-        else if step == 5 { 6484 }
-        else if step == 6 { 5946 }
-        else { 5453 }
+    // 2^(-rem/half_ticks) ~= 1 / (1 + x + x^2/2 + x^3/6 + x^4/24), x = ln2 * rem/half_ticks
+    let x = (6931 * rem) / half_ticks
+    let x2 = mul_bp(x, x)
+    let x3 = mul_bp(x2, x)
+    let x4 = mul_bp(x3, x)
+    let inv = 10000 + x + x2 / 2 + x3 / 6 + x4 / 24
+    if inv == 0 { return 0 }
+    let fac = 100000000 / inv
     mul_bp(w, fac)
+}
+
+pub fn decay_bp(weight_bp: u64, elapsed_days: u64, half_life_days: u64) -> u64 {
+    if weight_bp == 0 { return 0 }
+    if elapsed_days == 0 || half_life_days == 0 { return weight_bp }
+    decay_ns_bp(weight_bp, elapsed_days * DAY_NS, half_life_days)
 }
 
 pub fn sigmoid_bp(x_bp: i64) -> u64 {

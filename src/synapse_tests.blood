@@ -109,3 +109,19 @@ test "consolidate maintenance persists decay and prunes" {
         assert after[0].links[0].last_reinforced_at == 200 * day
     }
 }
+
+test "sub-day decay accumulates instead of freezing" {
+    let day = maeum.fixed.DAY_NS
+    let l = syn("s_0002", 10000, "learned", 0)
+    let w12 = maeum.synapse.effective_weight(l, 1, day / 2)
+    assert w12 < 10000 && w12 > 9800
+    let s = mk_seed("s_0001", 1, [l].to_vec())
+    let all: Vec<maeum.memory.Seed> = [s.clone()].to_vec()
+    let m1 = maeum.synapse.maintain_seed(s, all, day / 2)
+    let all1: Vec<maeum.memory.Seed> = [m1.clone()].to_vec()
+    let m2 = maeum.synapse.maintain_seed(m1, all1, day)
+    let direct = maeum.synapse.effective_weight(syn("s_0002", 10000, "learned", 0), 1, day)
+    assert m2.links[0].weight_bp < 10000
+    assert m2.links[0].weight_bp <= direct + 100
+    assert m2.links[0].weight_bp >= direct - 100
+}

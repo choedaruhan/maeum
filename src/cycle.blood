@@ -446,7 +446,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     text
 }
 
-priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<maeum.response.JournalOp>, now: u64) -> Result<(), str> needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn validate_journal_ops(state: str, ops: Vec<maeum.response.JournalOp>) -> Result<(), str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let open_ids: std.Set<str> = std.Set.new()
     for e in maeum.journal.list(state)? {
         if e.status is .Open { let _ = open_ids.insert(e.id.clone()) }
@@ -460,6 +460,14 @@ priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<maeum.response.JournalO
             if closed.contains(id) { return .Err("journal_duplicate_target: ${id}") }
             let _ = closed.insert(id.clone())
         }
+    }
+    .Ok(())
+}
+
+priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<maeum.response.JournalOp>, now: u64) -> Result<(), str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    match validate_journal_ops(state, ops)? {
+        .Ok(_) => {}
+        .Err(e) => return .Err(e),
     }
     for op in ops {
         match op.op {
@@ -767,6 +775,16 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
         }
         .None => {}
     }
+    match validate_journal_ops(state, journal_ops)? {
+        .Ok(_) => {}
+        .Err(msg) => {
+            let r = rec
+            r.last_error = .Some(msg.clone())
+            r.updated_at = std.sys.Clock.now()
+            save_record(state, r)?
+            return .Failed { message: msg }
+        }
+    }
     snapshot_sleep(state, rec.seq)?
     let _ = maeum.consolidate.maintain(state, now)?
     match apply_journal_ops(state, rec.seq, journal_ops, now)? {
@@ -779,7 +797,6 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
             return .Failed { message: msg }
         }
     }
-    let _sf = store_response_seeds(state, p, seeds, "sleep", now)?
     for so in seed_ops {
         match so.op {
             .Update => {
@@ -790,6 +807,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
             }
         }
     }
+    let _sf = store_response_seeds(state, p, seeds, "sleep", now)?
     let r = rec
     r.status = .Done
     r.updated_at = std.sys.Clock.now()

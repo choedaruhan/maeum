@@ -10,8 +10,8 @@ pub const TAU_DAYS_PER_IMP: u64 = 30
 pub fn effective_weight(link: maeum.model.Synapse, avg_imp: u64, now_ns: u64) -> u64 {
     let imp = if avg_imp > 0 { avg_imp } else { 1 }
     let half = TAU_DAYS_PER_IMP * imp
-    let dt_days = if now_ns > link.last_reinforced_at { (now_ns - link.last_reinforced_at) / maeum.fixed.DAY_NS } else { 0 }
-    let w = maeum.fixed.decay_bp(link.weight_bp, dt_days, half)
+    let elapsed = if now_ns > link.last_reinforced_at { now_ns - link.last_reinforced_at } else { 0 }
+    let w = maeum.fixed.decay_ns_bp(link.weight_bp, elapsed, half)
     if link.origin == "explicit" && w < EXPLICIT_FLOOR_BP { return EXPLICIT_FLOOR_BP }
     w
 }

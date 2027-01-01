@@ -117,3 +117,53 @@ test "repeated recall keeps weights and outgoing sums bounded" {
         }
     }
 }
+
+test "idf discriminates rare terms via log formula" {
+    let a = maeum.fixed.idf_bp(134, 1)
+    let b = maeum.fixed.idf_bp(134, 5)
+    let c = maeum.fixed.idf_bp(134, 10)
+    let d = maeum.fixed.idf_bp(134, 20)
+    assert a > b && b > c && c > d && d > 0
+}
+
+test "ppr traverses only the top eight weighted links" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let links: Vec<maeum.model.Synapse> = Vec.new()
+        let k: u64 = 2
+        while k <= 11 {
+            let weight = 9000 - (k - 2) * 500
+            links.push(maeum.model.Synapse {
+                target_id: maeum.memory.format_id(k),
+                weight_bp: weight,
+                origin: "learned".clone(),
+                last_reinforced_at: 0,
+            })
+            k += 1
+        }
+        let s1 = maeum.memory.Seed {
+            id: "s_0001".clone(), title: "Alpha quasar".clone(), body: "alpha facts".clone(),
+            created_at: 0, source: "test".clone(), hits: 0, importance: 2, tone: 0,
+            last_recalled_at: .None, cues: Vec.new(), links: links.clone(),
+            schema_version: 2, recent_recalls: Vec.new(),
+        }
+        maeum.memory.write_seed("/s", s1)?
+        let t: u64 = 2
+        while t <= 11 {
+            let other_links: Vec<maeum.model.Synapse> = Vec.new()
+            let sd = maeum.memory.Seed {
+                id: maeum.memory.format_id(t), title: "Other topic".clone(), body: "unrelated words".clone(),
+                created_at: 0, source: "test".clone(), hits: 0, importance: 1, tone: 0,
+                last_recalled_at: .None, cues: Vec.new(), links: other_links.clone(),
+                schema_version: 2, recent_recalls: Vec.new(),
+            }
+            maeum.memory.write_seed("/s", sd)?
+            t += 1
+        }
+        let r = maeum.retrieval.retrieve("/s", "alpha", 5, 10)?
+        assert r.status == .Recollected
+        assert r.activations.len() == 11
+        assert r.activations[8] > 0
+        assert r.activations[9] == 0
+        assert r.activations[10] == 0
+    }
+}

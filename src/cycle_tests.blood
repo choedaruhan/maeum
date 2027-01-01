@@ -838,3 +838,49 @@ test "learn instruction asks for three-layer cues" {
         assert brief.contains("3 layers")
     }
 }
+
+test "invalid journal op in sleep leaves no snapshot or mutation" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let before_seed = std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")?
+        let before_hist = std.sys.Fs.read_text("/s/memory/history.jsonl")?
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[{"op":"resolve","id":"q_999_1","answer":"x","evidence":[]}],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            match o {
+                .Failed { message } => assert message.contains("journal_unknown_id"),
+                _ => assert false,
+            }
+        }
+        assert !(std.sys.Fs.exists("/s/snapshots") catch { _ => false })
+        assert std.sys.Fs.read_text("/s/memory/seeds/s_0001.json")? == before_seed
+        assert std.sys.Fs.read_text("/s/memory/history.jsonl")? == before_hist
+    }
+}
+
+test "sleep applies seed_ops before storing seeds and excess forgetting" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        p.memory_max_seeds = 2
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"three","body":"b3"}],"seed_ops":[{"op":"update","id":"s_0001","title":"one promoted","body":"b1","importance":3}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 2
+        assert all[0].id == "s_0001"
+        assert all[0].title == "one promoted"
+        assert all[0].importance == 3
+        assert all[1].id == "s_0003"
+    }
+}

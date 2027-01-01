@@ -161,6 +161,53 @@ priv fn copy_seed(s: maeum.memory.Seed) -> maeum.memory.Seed {
     }
 }
 
+priv fn top_link_indices_of(seed: maeum.memory.Seed, all: [maeum.memory.Seed], now_ns: u64) -> Vec<u64> {
+    let idx: Vec<u64> = Vec.new()
+    let weights: Vec<u64> = Vec.new()
+    let i: u64 = 0
+    while i < seed.links.len() {
+        let link = seed.links[i].clone()
+        match link_target(all, link.target_id) {
+            .Some(v) => {
+                let avg = (seed.importance + all[v].importance) / 2
+                idx.push(i)
+                weights.push(maeum.synapse.effective_weight(link, avg, now_ns))
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    let m = idx.len()
+    let order: Vec<u64> = Vec.new()
+    let t: u64 = 0
+    while t < m { order.push(t); t += 1 }
+    let a: u64 = 0
+    while a < m {
+        let best = a
+        let b = a + 1
+        while b < m {
+            let wa = weights[order[b]]
+            let wb = weights[order[best]]
+            let ta = seed.links[idx[order[b]]].target_id
+            let tb = seed.links[idx[order[best]]].target_id
+            let before = if wa != wb { wa > wb } else { ta < tb }
+            if before { best = b }
+            b += 1
+        }
+        let tmp = order[a]
+        order[a] = order[best]
+        order[best] = tmp
+        a += 1
+    }
+    let out: Vec<u64> = Vec.new()
+    let k: u64 = 0
+    while k < m && k < 8 {
+        out.push(idx[order[k]])
+        k += 1
+    }
+    out
+}
+
 pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = maeum.memory.load_all(state)?
     let n = all.len()
@@ -268,8 +315,10 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
         let u: u64 = 0
         while u < n {
             if act[u] > 0 {
+                let top_idx = top_link_indices_of(all[u], all, now_ns)
                 let out_sum: u64 = 0
-                for link in all[u].links {
+                for li in top_idx {
+                    let link = all[u].links[li].clone()
                     match link_target(all, link.target_id) {
                         .Some(v) => {
                             let avg = (all[u].importance + all[v].importance) / 2
@@ -280,7 +329,8 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
                 }
                 if out_sum > 0 {
                     let denom = out_sum + 5000
-                    for link in all[u].links {
+                    for li in top_idx {
+                        let link = all[u].links[li].clone()
                         match link_target(all, link.target_id) {
                             .Some(v) => {
                                 let avg = (all[u].importance + all[v].importance) / 2
@@ -452,6 +502,17 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
         dirty[idx] = true
         a += 1
     }
+    // snapshot pre-existing top-8 targets before pair reinforcement
+    let pre_targets: Vec<Vec<str>> = Vec.new()
+    i = 0
+    while i < n {
+        let ids: Vec<str> = Vec.new()
+        for li in top_link_indices_of(work[i], all, now_ns) {
+            ids.push(work[i].links[li].target_id.clone())
+        }
+        pre_targets.push(ids)
+        i += 1
+    }
     // co-recall Hebbian pairs among recollected results
     a = 0
     while a < ridx.len() {
@@ -477,10 +538,7 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
         let u: u64 = 0
         while u < n {
             if r.activations[u] >= 3000 {
-                let targets: Vec<str> = Vec.new()
-                for l in work[u].links {
-                    targets.push(l.target_id.clone())
-                }
+                let targets = pre_targets[u]
                 for target in targets {
                     let v: u64 = 0
                     let found_v: u64 = 0

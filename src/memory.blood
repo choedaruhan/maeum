@@ -360,6 +360,18 @@ pub fn store_many(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, n
     out
 }
 
+priv fn push_recent_time(prev: Vec<u64>, now_ns: u64) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let start = if prev.len() >= 8 { prev.len() - 7 } else { 0 }
+    let i = start
+    while i < prev.len() {
+        out.push(prev[i])
+        i += 1
+    }
+    out.push(now_ns)
+    out
+}
+
 pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
     if !valid_seed_id(id) { return .None }
     let path = std.path.join(seeds_dir(state), "${id}.json")
@@ -383,7 +395,7 @@ pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs 
         cues: s.cues.clone(),
         links: s.links.clone(),
         schema_version: s.schema_version,
-        recent_recalls: s.recent_recalls.clone(),
+        recent_recalls: push_recent_time(s.recent_recalls, now_ns),
     }
     write_seed(state, s2)?
     .Some(s2)
@@ -835,7 +847,7 @@ pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: 
                     clean.push(old.clone())
                 }
             }
-            clean
+            cap_links(clean)
         }
         .None => s.links.clone(),
     }
@@ -857,6 +869,33 @@ pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: 
     write_seed(state, s2)?
     append_history(state, "seed_updated", [id.clone()].to_vec(), .None, "".clone(), now_ns)?
     true
+}
+
+priv fn cap_links(links: Vec<maeum.model.Synapse>) -> Vec<maeum.model.Synapse> {
+    let cur: Vec<maeum.model.Synapse> = links.clone()
+    while cur.len() > maeum.model.LINK_MAX {
+        let drop_idx: u64 = 0
+        let drop_w: u64 = 100000
+        let has = false
+        let i: u64 = 0
+        while i < cur.len() {
+            if cur[i].origin != "explicit" && cur[i].weight_bp < drop_w {
+                drop_w = cur[i].weight_bp
+                drop_idx = i
+                has = true
+            }
+            i += 1
+        }
+        if !has { break }
+        let next: Vec<maeum.model.Synapse> = Vec.new()
+        let j: u64 = 0
+        while j < cur.len() {
+            if j != drop_idx { next.push(cur[j].clone()) }
+            j += 1
+        }
+        cur = next
+    }
+    cur
 }
 
 priv fn existing_explicit_weight(links: [maeum.model.Synapse], id: str) -> Option<u64> {

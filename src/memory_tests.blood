@@ -88,6 +88,8 @@ test "get bumps a seed" {
             .None => .None,
         }
         assert gl == .Some(20)
+        let gr: Option<Vec<u64>> = match g { .Some(v) => .Some(v.recent_recalls), .None => .None }
+        match gr { .Some(rs) => { assert rs.len() == 1; assert rs[0] == 20 }, .None => assert false }
         assert maeum.memory.get("/s", "s_9999", 20)?.is_none()
     }
 }
@@ -467,5 +469,35 @@ test "seed history logs store update forget" {
         assert hist.contains("\"kind\":\"seed_stored\"")
         assert hist.contains("\"kind\":\"seed_updated\"")
         assert hist.contains("\"kind\":\"seed_forgotten\"")
+    }
+}
+
+test "update_seed_full enforces link cap when preserving learned" {
+    provide { std.sys.MemFs } {
+        let base = maeum.memory.store("/s", "T", "B", "learn", 1)?
+        let links: Vec<maeum.model.Synapse> = Vec.new()
+        let k: u64 = 2
+        while k < 26 {
+            links.push(maeum.model.Synapse {
+                target_id: maeum.memory.format_id(k),
+                weight_bp: 5000,
+                origin: "learned".clone(),
+                last_reinforced_at: 1,
+            })
+            k += 1
+        }
+        let s = maeum.memory.Seed {
+            id: base.id.clone(), title: base.title.clone(), body: base.body.clone(),
+            created_at: base.created_at, source: base.source.clone(), hits: 0,
+            importance: 2, tone: 0, last_recalled_at: .None, cues: Vec.new(),
+            links: links.clone(), schema_version: 2, recent_recalls: Vec.new(),
+        }
+        maeum.memory.write_seed("/s", s)?
+        assert maeum.memory.update_seed_full("/s", "s_0001", "T", "B", .None, .None, .None, .Some(["s_0100".clone()].to_vec()), 9)?
+        let got = maeum.memory.load_all("/s")?
+        assert got[0].links.len() <= maeum.model.LINK_MAX
+        let has_explicit = false
+        for l in got[0].links { if l.origin == "explicit" && l.target_id == "s_0100" { has_explicit = true } }
+        assert has_explicit
     }
 }
