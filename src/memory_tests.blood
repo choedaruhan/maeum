@@ -326,3 +326,29 @@ test "next id skips corrupt seed filenames" {
         assert !maeum.memory.update_seed("/s", "s_0099", "t", "b", .None, .None)?
     }
 }
+
+test "korean question retrieval handles particles and drops noise words" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "접근성 수정은 네이티브 요소가 기본", "버튼과 포커스 점을 점검한다", "learn", 1)?
+        let _ = maeum.memory.store("/s", "추천 문헌은 실재를 확인한 것만", "서지 정보를 지어내지 않는다", "learn", 2)?
+        let r = maeum.memory.search("/s", "문헌 추천할 때 조심할 점", 5)?
+        assert r.len() == 1
+        assert r[0].id == "s_0002"
+        let _ = maeum.memory.store("/s", "심사 기준은 보기 전에 못 박는다", "바꾸려면 드러낸다", "learn", 3)?
+        let r2 = maeum.memory.search("/s", "심사 기준을 바꾸면?", 5)?
+        assert r2.len() == 1
+        assert r2[0].id == "s_0003"
+        assert maeum.memory.search("/s", "어떻게 무엇을 왜", 5)?.len() == 0
+    }
+}
+
+test "retrieval prefers rare terms over common ones" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "일반 원칙", "검토가 필요하다", "learn", 1)?
+        let _ = maeum.memory.store("/s", "일반 원칙 둘", "검토가 필요하다", "learn", 2)?
+        let _ = maeum.memory.store("/s", "희귀 표본", "검토가 필요하다", "learn", 3)?
+        let r = maeum.memory.search("/s", "희귀 검토", 5)?
+        assert r.len() == 3
+        assert r[0].id == "s_0003"
+    }
+}

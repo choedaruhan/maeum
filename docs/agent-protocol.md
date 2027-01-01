@@ -175,9 +175,14 @@ and in its attention query, so failures become feelings (苦) that shape the nex
 {"id":"s_0001","title":"...","body":"...","created_at":0,"source":"learn","hits":0,"last_recalled_at":null}
 ```
 
-- `maeum recall "<query>" [--limit N]` searches maeum's own seeds only (substring match,
-  lowercased tokens: title hit +2, body hit +1), returns up to N (default
-  `recall_default_limit` = 5) best matches, and bumps `hits` / `last_recalled_at`.
+- `maeum recall "<query>" [--limit N] [--json]` searches maeum's own seeds only. Query tokens are
+  lowercased, punctuation-trimmed and stopword-filtered; multi-syllable Korean tokens also match by
+  character bigrams (so `기준은`/`기준을` still match `기준`). Features are weighted by inverse
+  document frequency (rare terms matter more) with a title boost; ties break by importance, tone,
+  hits, id. Returns up to N (default `recall_default_limit` = 5) matches, bumps `hits` /
+  `last_recalled_at`, and `--json` prints the seeds as JSON for direct use by an agent.
+  Tip: ask with short content words (`"심사 기준"`) rather than long sentences, and try two or
+  three paraphrases if the first search is thin.
 - `maeum recall --id s_0001` prints one seed and bumps it.
 - `maeum seeds [--json]` lists all seeds.
 - **Sleep consolidation (전식득지):** `maeum sleep` briefs carry up to 50 seeds (ordered by id,
