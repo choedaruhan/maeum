@@ -47,9 +47,28 @@
 3. ~~절차기억과 선언기억의 분리~~ (완료): 지시문·문서로 분리 — 씨앗=선언기억, 관리 블록·스킬=절차기억(검증된 `rule`/`skill` 후보로만).
 4. ~~예측오차의 환류~~ (완료): 체크로 거부된 후보는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낌.
 5. ~~메타인지 보정~~ (완료): sleep 브리프 `calibration`(overrated/underrated) + 지시문으로 importance와 hits의 어긋남을 점검.
-6. **인지 주기(LIDA) 대응**: breathe = perceive→attend→broadcast(Thinker)→act→learn, sleep = consolidation. 어휘로 문서화.
+6. ~~인지 주기(LIDA) 대응~~ (완료): 아래 5절 참고.
 
-## 5. 참고
+## 5. 인지 주기(LIDA)와 마음의 호흡
+
+LIDA의 인지 주기(perceive → attend → broadcast → retrieve/remember → act → learn)를 마음의 호흡에 대응시킨다.
+
+| LIDA 주기 | 불교 | 마음 |
+| --- | --- | --- |
+| perceive | 전5식·촉 | `events` 수집 (드롭 파일·`events.record`, prediction_error 포함) |
+| attend | 작의·현저성 | **주의 경쟁**: importance → tone → hits → 최신성 + focus·열린 질문·최근 사건 질의(`memory.search`) → brief `seeds`/`attention` |
+| broadcast | 전역 작업공간 | `inbox/brief-<n>.json`을 Thinker에게 방송 (전역 작업공간) |
+| remember | 상·사 | Thinker가 journal op·`seeds`(importance·tone)로 기억 갱신 |
+| act | 행·사 | `candidates` → 격리(`quarantine`) → `checks` 선택 → `apply` (검증 통과만) |
+| learn | 훈습 | `learn` 증류·`versions` 기록·`prediction_error` 사건 환류 → 다음 호흡의 perceive로 |
+| (수면) | 적정·수면 통합 | `sleep`: `seed_ops`(승격·병합·망각) + 메타인지 `calibration`(overrated/underrated) |
+
+- **ACT-R**: 선언적 조각 = 씨앗(활성도 ≈ importance·tone·hits·recency), 생산규칙 = 하네스 관리 블록·스킬, 버퍼 = brief.
+- **Soar 청킹**: `learn`이 자료를 씨앗으로 컴파일; 검증된 것만 `rule`로 체화(System 2 → System 1).
+- **상좌부 심로과정**: 한 호흡 = 접촉 → 전향 → 수령·추구 → 결정 → 자와나(후보·검증) → 등록(씨앗·버전).
+- **예측처리**: `checks` 기준선·결과가 예측오차로 환류(prediction_error 사건) → 다음 호흡의 고민·주의를 바꿈.
+
+## 6. 참고
 
 - Wikipedia: Cognitive architecture; Soar (cognitive architecture); Abhidharma; Mental factors; Theravada Abhidhamma.
 - Kotseruba & Tsotsos, “40 years of cognitive architectures” (2018).
