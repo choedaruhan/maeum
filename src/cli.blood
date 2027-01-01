@@ -517,10 +517,14 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
     let id_opt: Option<str> = .None
     let query_opt: Option<str> = .None
     let limit_opt: Option<u64> = .None
+    let json = false
     let i: u64 = 2
     while i < args.len() {
         let a = args[i]
-        if a == "--id" {
+        if a == "--json" {
+            json = true
+            i += 1
+        } else if a == "--id" {
             if i + 1 >= args.len() { return usage("--id needs a value") }
             id_opt = .Some(args[i + 1].clone())
             i += 2
@@ -558,7 +562,13 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
                     1
                 }
                 .Ok(.Some(s)) => {
-                    print_seed(s)
+                    if json {
+                        let text = std.json.encode<maeum.memory.Seed>(s)
+                        text.push("\n")
+                        out(text)
+                    } else {
+                        print_seed(s)
+                    }
                     0
                 }
             }
@@ -574,6 +584,12 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
                         1
                     }
                     .Ok(list) => {
+                        if json {
+                            let text = std.json.encode<Vec<maeum.memory.Seed>>(list)
+                            text.push("\n")
+                            out(text)
+                            return 0
+                        }
                         if list.len() == 0 {
                             out("no memories\n")
                             return 0

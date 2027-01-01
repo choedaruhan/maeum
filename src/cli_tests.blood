@@ -328,3 +328,24 @@ test "learn focus flag reaches the brief" {
         }
     }
 }
+
+test "recall --json returns memories for a question" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st2")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st2", "Dark mode", "contrast tips", "learn", 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "dark", "--json"].to_vec()) == 0
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        let v = maeum.jsonutil.parse(text.trim()) ?? std.json.Value.Null
+        match v {
+            .List { items } => {
+                assert items.len() == 1
+                let f = items[0]
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "title")) ?? "") == "Dark mode"
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "body")) ?? "") == "contrast tips"
+            }
+            _ => assert false,
+        }
+    }
+}

@@ -103,7 +103,7 @@ maeum sleep
 maeum learn <path>...
 maeum learn --batch <dir> [--size N]
 maeum learn
-maeum recall "<query>" [--limit N]
+maeum recall "<query>" [--limit N] [--json]
 maeum recall --id <id>
 maeum seeds [--json]
 ```
