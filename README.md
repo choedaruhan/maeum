@@ -54,6 +54,18 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
   (자세한 규약은 [docs/agent-protocol.md](docs/agent-protocol.md)).
 - 검증을 통과한 후보만 반영되고, 반영된 것은 모두 `maeum revert`로 되돌릴 수 있다.
 
+## Backup (iCloud)
+
+마음의 상태(`~/.maeum/` — 씨앗·일지·버전·학습 ledger, 휘발성 `work/` 제외)와 하네스의 `AGENTS.md`를
+iCloud Drive(`~/Library/Mobile Documents/com~apple~CloudDocs/maeum-backups/`)에 tar.gz로 백업한다.
+
+```sh
+scripts/backup-icloud.sh     # 수동 1회 (MAEUM_STATE, MAEUM_BACKUP_DIR, MAEUM_BACKUP_KEEP=14)
+```
+
+macOS LaunchAgent(`~/Library/LaunchAgents/com.maeum.backup.plist`)로 매일 22:30 자동 실행하며,
+최근 14개 아카이브만 남기고 오래된 것은 지운다. (원하지 않으면 `launchctl bootout gui/$(id -u)/com.maeum.backup`)
+
 ## Build
 
 Blood toolchain 0.0.29 기준 (`https://blood-lang.org/install.sh`):
