@@ -56,21 +56,23 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 
 ## Backup (iCloud)
 
-마음의 상태(`~/.maeum/` — 씨앗·일지·버전·학습 ledger, 휘발성 `work/` 제외)와 하네스의 `AGENTS.md`를
-**하나의 평문 소스 폴더**로 iCloud Drive에 거울처럼 유지한다(스냅샷·압축 없음; 코드 이력은 git이 담당):
+**맥 로컬이 원본**이다: 기억은 `~/.maeum/`(평문 JSON·JSONL), 뼈대는 `~/Code/maeum`. iCloud Drive에는
+가끔 **하나의 평문 소스 폴더**로 미러 백업한다(스냅샷·압축 없음; 코드 이력은 GitHub git이 담당,
+개인 기억은 git에 남기지 않는다 — `.gitignore`에 `.maeum/`):
 
 ```
 ~/Library/Mobile Documents/com~apple~CloudDocs/maeum/
-  state/...            # ~/.maeum 미러 (rsync --delete, work/ 제외)
+  state/...            # ~/.maeum 미러 (work/ 제외) — 복구용 기억 백업
+  src/...              # repo 작업트리 미러 (.git, 빌드 산출물 제외) — 뼈대 백업
   harness/AGENTS.md
 ```
 
 ```sh
-scripts/backup-icloud.sh     # 수동 1회 (MAEUM_STATE, MAEUM_BACKUP_DIR)
+scripts/backup-icloud.sh      # 로컬 -> iCloud 미러
+scripts/restore-icloud.sh     # iCloud -> ~/.maeum 복구 (기존 상태가 있으면 --force 필요)
 ```
 
-OpenCode 플러그인(`adapters/opencode/maeum.js`)이 루트 세션을 열 때 12시간에 한 번 자동으로 실행한다
-(LaunchAgent는 iCloud 폴더의 기존 파일을 덮어쓰지 못해 제거).
+OpenCode 플러그인(`adapters/opencode/maeum.js`)이 루트 세션을 열 때 12시간에 한 번 백업을 자동 실행한다.
 
 ## Build
 
