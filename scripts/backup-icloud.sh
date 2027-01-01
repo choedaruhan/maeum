@@ -12,9 +12,16 @@ if [ ! -d "$STATE" ]; then
   exit 1
 fi
 mkdir -p "$DEST"
-
-# One-way mirror: deletes files removed from the state, never touches work/.
-rsync -a --delete --exclude '/work/' "$STATE/" "$DEST/state/"
+tmp="$DEST/.state.tmp"
+rm -rf "$tmp"
+mkdir -p "$tmp"
+(cd "$STATE" && find . -path ./work -prune -o -type f -print) | while IFS= read -r f; do
+  rel=${f#./}
+  mkdir -p "$tmp/$(dirname "$rel")"
+  cp -p "$STATE/$rel" "$tmp/$rel"
+done
+rm -rf "$DEST/state"
+mv "$tmp" "$DEST/state"
 
 harness=$(sed -n 's/.*"harness"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$STATE/policy.json" 2>/dev/null || true)
 if [ -n "${harness:-}" ] && [ -f "$harness/AGENTS.md" ]; then
@@ -22,4 +29,4 @@ if [ -n "${harness:-}" ] && [ -f "$harness/AGENTS.md" ]; then
   cp -p "$harness/AGENTS.md" "$DEST/harness/AGENTS.md"
 fi
 
-echo "maeum backup: $DEST"
+echo "maeum backup: $DEST/state ($(find "$DEST/state" -type f | wc -l | tr -d ' ') files)"
