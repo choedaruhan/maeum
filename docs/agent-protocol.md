@@ -214,6 +214,13 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   retrieval clock into the future for that case.
 - Tip: ask with short content words (`"심사 기준"`) rather than long sentences, and try two or
   three paraphrases if the first search is thin.
+- Passive pointers (use-time learning step 1): the OpenCode plugin runs `maeum recall --passive
+  --json --sid <session> <user prompt>` and injects up to 3 pointer cards (id, title, one-line cue)
+  into the system prompt; it asks the agent to verify with `maeum read <id>` instead of guessing.
+  `maeum read <id> [--json]` prints one seed without mutating it. Both `--passive` recall and
+  `read` are read-only and append events to `<state>/telemetry/telemetry.jsonl`
+  (`recall_exposed` with candidate scores/coverage, `seed_opened`); telemetry is excluded from the
+  iCloud mirror and will be joined by `sleep` in the deferred-learning step.
 - `maeum recall --id s_0001` prints one seed and bumps it.
 - `maeum seeds [--json]` lists all seeds.
 - **Sleep consolidation (전식득지):** `maeum sleep` briefs carry up to 50 seeds (bodies cut at

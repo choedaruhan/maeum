@@ -366,3 +366,38 @@ test "eval command reports json and fails on missing file" {
         assert maeum.cli.run(["maeum", "eval", "--file", "/st/evals/none.json"].to_vec()) == 1
     }
 }
+
+test "passive recall and read log telemetry without mutating hits" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "Dark mode", "contrast tips", "learn", 100)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "dark", "--passive", "--json", "--sid", "sess1"].to_vec()) == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        let v = maeum.jsonutil.parse(out.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "status")) ?? "") == "recollected"
+        match maeum.jsonutil.field(v, "pointers") {
+            .List { items } => {
+                assert items.len() == 1
+                let f = items[0]
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "id")) ?? "") == "s_0001"
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "cue")) ?? "") == "contrast tips"
+                assert maeum.jsonutil.field(f, "body") is .Null
+            }
+            _ => assert false,
+        }
+        assert maeum.memory.load_all("/st")?[0].hits == 0
+        let tel = std.sys.Fs.read_text("/st/telemetry/telemetry.jsonl")?
+        assert tel.contains("recall_exposed")
+        assert tel.contains("sess1")
+        assert tel.contains("s_0001")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "read", "s_0001", "--sid", "sess1"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("contrast tips")
+        assert maeum.memory.load_all("/st")?[0].hits == 0
+        let tel2 = std.sys.Fs.read_text("/st/telemetry/telemetry.jsonl")?
+        assert tel2.contains("seed_opened")
+        assert maeum.cli.run(["maeum", "read", "s_9999"].to_vec()) == 1
+    }
+}

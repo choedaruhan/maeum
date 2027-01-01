@@ -34,7 +34,7 @@ mirror() {
   echo "$(find "$dst" -type f | wc -l | tr -d ' ')"
 }
 
-n=$(mirror "$STATE" "$DEST/state" work snapshots)
+n=$(mirror "$STATE" "$DEST/state" work snapshots telemetry)
 echo "maeum backup: state $n files"
 if [ -d "$REPO" ]; then
   n=$(mirror "$REPO" "$DEST/src" .git .blood target .superpowers maeum)

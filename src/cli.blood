@@ -16,6 +16,22 @@ priv struct RecallJson {
 }
 
 @derive(std.Json)
+priv struct PointerJson {
+    id: str,
+    title: str,
+    cue: str,
+    score_bp: u64,
+    coverage_bp: u64,
+    inferred: bool,
+}
+
+@derive(std.Json)
+priv struct PassiveJson {
+    status: str,
+    pointers: Vec<PointerJson>,
+}
+
+@derive(std.Json)
 priv struct PendingJson {
     seq: u64,
     kind: str,
@@ -63,7 +79,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|seeds|eval> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|read|seeds|eval> [options]")
     2
 }
 
@@ -528,17 +544,44 @@ priv fn print_seed(s: maeum.memory.Seed) needs { std.sys.Stdio } {
     out("[${s.id}] ${s.title} (hits ${s.hits})\n\n${s.body}\n\n")
 }
 
-priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+priv fn pointer_cue(s: maeum.memory.Seed) -> str {
+    if s.cues.len() > 0 {
+        maeum.memory.truncate_utf8(s.cues[0], 120)
+    } else {
+        maeum.memory.truncate_utf8(s.body, 80)
+    }
+}
+
+priv fn session_sid(opt: Option<str>) -> str needs { std.sys.Env } {
+    match opt {
+        .Some(x) => x.clone(),
+        .None => match std.sys.Env.var_non_empty("MAEUM_SESSION_ID") {
+            .Some(v) => v.clone(),
+            .None => "cli".clone(),
+        },
+    }
+}
+
+priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let id_opt: Option<str> = .None
     let query_opt: Option<str> = .None
     let limit_opt: Option<u64> = .None
+    let sid_opt: Option<str> = .None
     let json = false
+    let passive = false
     let i: u64 = 2
     while i < args.len() {
         let a = args[i]
         if a == "--json" {
             json = true
             i += 1
+        } else if a == "--passive" {
+            passive = true
+            i += 1
+        } else if a == "--sid" {
+            if i + 1 >= args.len() { return usage("--sid needs a value") }
+            sid_opt = .Some(args[i + 1].clone())
+            i += 2
         } else if a == "--id" {
             if i + 1 >= args.len() { return usage("--id needs a value") }
             id_opt = .Some(args[i + 1].clone())
@@ -591,6 +634,48 @@ priv fn run_recall(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
         .None => match query_opt {
             .None => usage("recall needs a query or --id"),
             .Some(q) => {
+                let sid = session_sid(sid_opt)
+                if passive {
+                    let lim = limit_opt ?? 3
+                    let rp: Result<maeum.retrieval.Retrieval, std.sys.IoError> = try maeum.retrieval.retrieve(state, q, lim, now)
+                    match rp {
+                        .Err(e) => {
+                            err("maeum: ${std.text.show(e)}")
+                            return 1
+                        }
+                        .Ok(ret) => {
+                            let _: () = maeum.telemetry.log_exposed(state, sid, q, ret, now) catch { _ => () }
+                            if json {
+                                let ptrs: Vec<PointerJson> = Vec.new()
+                                for it in ret.results {
+                                    ptrs.push(PointerJson {
+                                        id: it.seed.id.clone(),
+                                        title: it.seed.title.clone(),
+                                        cue: pointer_cue(it.seed),
+                                        score_bp: it.score_bp,
+                                        coverage_bp: it.coverage_bp,
+                                        inferred: it.inferred,
+                                    })
+                                }
+                                let pv = PassiveJson { status: maeum.retrieval.status_str(ret.status), pointers: ptrs }
+                                let text = std.json.encode<PassiveJson>(pv)
+                                text.push("\n")
+                                out(text)
+                                return 0
+                            }
+                            out("status: ${maeum.retrieval.status_str(ret.status)}\n")
+                            if ret.results.len() == 0 {
+                                out("no pointers\n")
+                                return 0
+                            }
+                            for it in ret.results {
+                                let cue = pointer_cue(it.seed)
+                                out("- [${it.seed.id}] ${it.seed.title} — ${cue}\n")
+                            }
+                            return 0
+                        }
+                    }
+                }
                 let lim = limit_opt ?? p.recall_default_limit
                 let r: Result<maeum.retrieval.Retrieval, std.sys.IoError> = try maeum.retrieval.recall(state, q, lim, now)
                 match r {
@@ -672,6 +757,60 @@ priv fn run_eval(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs
     }
 }
 
+priv fn run_read(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let json = false
+    let sid_opt: Option<str> = .None
+    let id_opt: Option<str> = .None
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            json = true
+            i += 1
+        } else if a == "--sid" {
+            if i + 1 >= args.len() { return usage("--sid needs a value") }
+            sid_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a.starts_with("--") {
+            return usage("unknown argument: ${a}")
+        } else if id_opt is .None {
+            id_opt = .Some(a.clone())
+            i += 1
+        } else {
+            return usage("unexpected argument: ${a}")
+        }
+    }
+    let id = match id_opt { .Some(x) => x, .None => return usage("read needs a seed id") }
+    let all: Vec<maeum.memory.Seed> = maeum.memory.load_all(state) catch { _ => Vec.new() }
+    let found: Option<maeum.memory.Seed> = .None
+    for s in all {
+        if s.id == id { found = .Some(s.clone()) }
+    }
+    match found {
+        .None => {
+            err("maeum: no seed ${id}")
+            1
+        }
+        .Some(s) => {
+            let now = std.sys.Clock.now()
+            let sid = session_sid(sid_opt)
+            let _: () = maeum.telemetry.log_opened(state, sid, id, "read", now) catch { _ => () }
+            if json {
+                let text = std.json.encode<maeum.memory.Seed>(s)
+                text.push("\n")
+                out(text)
+            } else {
+                print_seed(s)
+            }
+            0
+        }
+    }
+}
+
 priv fn run_seeds(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let json = false
     let i: u64 = 2
@@ -717,6 +856,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if cmd == "breathe" { return run_breathe(args, state, p) }
     if cmd == "learn" { return run_learn(args, state, p) }
     if cmd == "recall" { return run_recall(args, state, p) }
+    if cmd == "read" { return run_read(args, state, p) }
     if cmd == "seeds" { return run_seeds(args, state, p) }
     if cmd == "journal" { return run_journal(args, state, p) }
     if cmd == "revert" { return run_revert(args, state, p) }

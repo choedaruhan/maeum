@@ -40,7 +40,9 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **학습 `maeum learn <path>...`** → 브리프의 `materials` → 응답의 `seeds` → 버릇에 저장(완료 후 학습 브리프 삭제)
 - **배치 학습 `maeum learn --batch <dir> [--size N]`** — 디렉터리에서 아직 배우지 않은 자료를 `learn_max_files`/`learn_max_bytes` 안에서 골라 학습(`<state>/learn/ledger.jsonl`에 경로만 기록, 원문은 버림)
 - **버릇(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
-- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>` / `maeum seeds` — 한국어 조사·어미를 버린 BM25(글자 2/3-그램, title/cues/body 가중)로 1차 점화하고, **가중 헤브 연상 그래프의 정규화 확산(PPR 3회)** 과 **ACT-R 기저 활성화(최근 인출·빈도·중요도·정서, 곱셈형)** 로 순위를 정하며, 결과를 `recollected`(명확) / `familiar`(어렴풋) / `miss`(모름)로 구분. 씨앗마다 **인출 단서(`cues`, 3계층: 직접 키워드·상황/감정·추상 원리/예시 질문)** 와 **가중 연결(`links`, explicit/learned, PPR 3회 확산, 직접 일치 점수 유지 + 연상 보너스)** 을 저장. `recollected` 인출은 동시 인출 헤브 강화·지연 감쇠·가지치기·항상성으로 버릇을 길들이고, `familiar`/`miss`는 부작용이 없음
+- **패시브 포인터(쓰면서 학습 1단계):** OpenCode 세션에서 사용자 프롬프트가 오면 플러그인이 `maeum recall --passive`로 **포인터 카드(최대 3개: id·제목·1줄 cue)** 만 시스템 프롬프트에 주입하고, 에이전트가 관련 있을 때 `maeum read <id>`로 본문을 확인. 온라인 recall/read는 hits·시냅스를 바꾸지 않고 `<state>/telemetry/telemetry.jsonl`에 `recall_exposed`/`seed_opened`만 append (iCloud 미러에서 제외)
+- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>
+maeum read <id> [--json]` / `maeum seeds` — 한국어 조사·어미를 버린 BM25(글자 2/3-그램, title/cues/body 가중)로 1차 점화하고, **가중 헤브 연상 그래프의 정규화 확산(PPR 3회)** 과 **ACT-R 기저 활성화(최근 인출·빈도·중요도·정서, 곱셈형)** 로 순위를 정하며, 결과를 `recollected`(명확) / `familiar`(어렴풋) / `miss`(모름)로 구분. 씨앗마다 **인출 단서(`cues`, 3계층: 직접 키워드·상황/감정·추상 원리/예시 질문)** 와 **가중 연결(`links`, explicit/learned, PPR 3회 확산, 직접 일치 점수 유지 + 연상 보너스)** 을 저장. `recollected` 인출은 동시 인출 헤브 강화·지연 감쇠·가지치기·항상성으로 버릇을 길들이고, `familiar`/`miss`는 부작용이 없음
 - **예측오차 환류:** 체크로 거부된 후보(`check_failed`/`check_timeout`/`metric_regressed`/`baseline_invalid`)는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낀다 (`events.record`)
 - **주의 경쟁(작업버릇의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
@@ -106,8 +108,9 @@ maeum sleep
 maeum learn <path>...
 maeum learn --batch <dir> [--size N]
 maeum learn
-maeum recall "<query>" [--limit N] [--json]
+maeum recall "<query>" [--limit N] [--json] [--passive]
 maeum recall --id <id>
+maeum read <id> [--json]
 maeum seeds [--json]
 maeum eval [--file <path>] [--json]
 ```

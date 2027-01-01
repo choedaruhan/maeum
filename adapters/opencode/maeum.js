@@ -114,6 +114,96 @@ function pendingNote(pending) {
   ].join(" ");
 }
 
+const pointerNotes = new Map();
+let lastPointer = null;
+
+function extractSid(args) {
+  for (const a of args) {
+    if (!a || typeof a !== "object") continue;
+    if (typeof a.sessionID === "string" && a.sessionID) return a.sessionID;
+    if (a.session && typeof a.session.id === "string") return a.session.id;
+    if (a.properties && typeof a.properties.sessionID === "string") return a.properties.sessionID;
+    if (a.info && typeof a.info.sessionID === "string") return a.info.sessionID;
+    if (a.message && typeof a.message.sessionID === "string") return a.message.sessionID;
+  }
+  return null;
+}
+
+function textOf(parts) {
+  if (!Array.isArray(parts)) return "";
+  const out = [];
+  for (const part of parts) {
+    if (part && typeof part.text === "string" && (!part.type || part.type === "text")) out.push(part.text);
+  }
+  return out.join("\n");
+}
+
+function extractText(args) {
+  for (const a of args) {
+    if (typeof a === "string") return a;
+    if (!a || typeof a !== "object") continue;
+    if (typeof a.text === "string") return a.text;
+    if (typeof a.prompt === "string") return a.prompt;
+    if (a.message && typeof a.message.text === "string") return a.message.text;
+    const p = textOf(a.parts);
+    if (p) return p;
+    if (a.message) {
+      const mp = textOf(a.message.parts);
+      if (mp) return mp;
+      if (typeof a.message.content === "string") return a.message.content;
+      const mc = textOf(a.message.content);
+      if (mc) return mc;
+    }
+    if (a.properties) {
+      if (typeof a.properties.text === "string") return a.properties.text;
+      const pp = textOf(a.properties.parts);
+      if (pp) return pp;
+    }
+  }
+  return "";
+}
+
+function injectPointers(sid, rawText) {
+  try {
+    if (!initialized() || !sid) return;
+    const text = String(rawText ?? "").trim();
+    if (text.length < 15) return;
+    const q = text.slice(0, 500);
+    const out = runMaeum(["recall", "--passive", "--json", "--sid", sid, q], 3000);
+    if (!out) return;
+    const parsed = JSON.parse(out);
+    const pointers = Array.isArray(parsed?.pointers) ? parsed.pointers : [];
+    if (!pointers.length) {
+      pointerNotes.delete(sid);
+      lastPointer = null;
+      return;
+    }
+    const lines = pointers.map((p) => `- [${p.id}] ${p.title} — ${p.cue}`);
+    const note = {
+      at: Date.now(),
+      text: [
+        "[마음(maeum) 기억 포인터]",
+        "아래는 지난 경험에서 꺼낸 후보입니다. 관련이 있으면 추측하지 말고 `maeum read <id>`로 확인하세요.",
+        ...lines,
+      ].join("\n"),
+    };
+    pointerNotes.set(sid, note);
+    lastPointer = note;
+  } catch {
+    // pointer injection is best-effort
+  }
+}
+
+function onPrompt(...args) {
+  try {
+    const sid = extractSid(args);
+    const text = extractText(args);
+    if (sid && text) injectPointers(sid, text);
+  } catch {
+    // never break the host
+  }
+}
+
 // ---------- shared handlers ----------
 
 function onToolAfter(event) {
@@ -152,20 +242,24 @@ function stringifyError(err) {
   return String(err);
 }
 
-function onContext(event) {
+function onContext(event, sid) {
   try {
     if (!event || !Array.isArray(event.system)) return;
     const pending = pendingFromStatus();
-    if (!pending) return;
-    const note = { type: "text", text: pendingNote(pending) };
-    // Replace an earlier ma.eum note if present, keep the prefix stable.
+    let ptr = null;
+    if (sid && pointerNotes.has(sid)) ptr = pointerNotes.get(sid);
+    else if (lastPointer && Date.now() - lastPointer.at < 10 * 60 * 1000) ptr = lastPointer;
+    if (ptr && Date.now() - ptr.at >= 10 * 60 * 1000) ptr = null;
+    if (!pending && !ptr) return;
+    // Replace earlier ma.eum notes if present, keep the prefix stable.
     for (let i = event.system.length - 1; i >= 0; i--) {
       const part = event.system[i];
-      if (part && part.type === "text" && typeof part.text === "string" && part.text.startsWith("[마음(maeum)]")) {
+      if (part && part.type === "text" && typeof part.text === "string" && part.text.startsWith("[마음(maeum)")) {
         event.system.splice(i, 1);
       }
     }
-    event.system.push(note);
+    if (pending) event.system.push({ type: "text", text: pendingNote(pending) });
+    if (ptr) event.system.push({ type: "text", text: ptr.text });
   } catch {
     // never break the host
   }
@@ -225,7 +319,8 @@ export async function setup(ctx) {
   };
 
   await register(() => ctx.tool?.hook?.("execute.after", onToolAfter));
-  await register(() => ctx.session?.hook?.("context", onContext));
+  await register(() => ctx.session?.hook?.("context", (event) => onContext(event, extractSid([event]))));
+  await register(() => ctx.session?.hook?.("prompt", onPrompt));
 
   const controller = new AbortController();
   try {
@@ -271,6 +366,16 @@ export const MaeumPracticePlugin = async () => {
       }
     },
 
+    "chat.message": async (input, output) => {
+      try {
+        const sid = input?.sessionID ?? input?.session?.id;
+        const text = extractText([output?.parts, output?.message, output, input]);
+        if (sid && text) injectPointers(sid, text);
+      } catch {
+        // best-effort
+      }
+    },
+
     "tool.execute.after": async (input, output) => {
       onToolAfter({
         tool: input?.tool,
@@ -282,7 +387,8 @@ export const MaeumPracticePlugin = async () => {
     },
 
     "experimental.chat.system.transform": async (_input, output) => {
-      onContext(output);
+      const sid = _input?.sessionID ?? _input?.session?.id;
+      onContext(output, sid);
     },
   };
 };

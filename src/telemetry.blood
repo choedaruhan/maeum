@@ -1,0 +1,95 @@
+namespace maeum.telemetry
+
+@derive(std.Json)
+priv struct TelemetryCand {
+    id: str,
+    title: str,
+    cue: str,
+    score_bp: u64,
+    coverage_bp: u64,
+    inferred: bool,
+}
+
+@derive(std.Json)
+priv struct ExposedLine {
+    ts: u64,
+    ev: str,
+    sid: str,
+    q_len: u64,
+    status: str,
+    cands: Vec<TelemetryCand>,
+}
+
+@derive(std.Json)
+priv struct OpenedLine {
+    ts: u64,
+    ev: str,
+    sid: str,
+    id: str,
+    via: str,
+}
+
+priv fn telemetry_path(state: str) -> str {
+    std.path.join(state, "telemetry/telemetry.jsonl")
+}
+
+priv fn append_line(state: str, line: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(state, "telemetry"))?
+    let path = telemetry_path(state)
+    let cur = std.sys.Fs.read_text(path) catch { _ => "".clone() }
+    let out = cur.clone()
+    out.push(line)
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+priv fn word_count(query: str) -> u64 {
+    let n: u64 = 0
+    let low = std.text.ascii_lower_str(query)
+    for w in low.split(" ") {
+        if w.trim().len() > 0 { n += 1 }
+    }
+    n
+}
+
+priv fn cue_of(seed: maeum.memory.Seed) -> str {
+    if seed.cues.len() > 0 {
+        maeum.memory.truncate_utf8(seed.cues[0], 120)
+    } else {
+        maeum.memory.truncate_utf8(seed.body, 80)
+    }
+}
+
+pub fn log_exposed(state: str, sid: str, query: str, ret: maeum.retrieval.Retrieval, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let cands: Vec<TelemetryCand> = Vec.new()
+    for it in ret.results {
+        cands.push(TelemetryCand {
+            id: it.seed.id.clone(),
+            title: it.seed.title.clone(),
+            cue: cue_of(it.seed),
+            score_bp: it.score_bp,
+            coverage_bp: it.coverage_bp,
+            inferred: it.inferred,
+        })
+    }
+    let line = ExposedLine {
+        ts: now_ns,
+        ev: "recall_exposed".clone(),
+        sid: sid.clone(),
+        q_len: word_count(query),
+        status: maeum.retrieval.status_str(ret.status).clone(),
+        cands,
+    }
+    append_line(state, std.json.encode<ExposedLine>(line))?
+}
+
+pub fn log_opened(state: str, sid: str, id: str, via: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = OpenedLine {
+        ts: now_ns,
+        ev: "seed_opened".clone(),
+        sid: sid.clone(),
+        id: id.clone(),
+        via: via.clone(),
+    }
+    append_line(state, std.json.encode<OpenedLine>(line))?
+}
