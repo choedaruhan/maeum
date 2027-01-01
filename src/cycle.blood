@@ -92,6 +92,21 @@ priv struct BriefCalibration {
 }
 
 @derive(std.Json)
+priv struct BriefSeed {
+    id: str,
+    title: str,
+    body: str,
+    created_at: u64,
+    source: str,
+    hits: u64,
+    importance: u64,
+    tone: u64,
+    last_recalled_at: Option<u64>,
+    cues: Vec<str>,
+    links: Vec<str>,
+}
+
+@derive(std.Json)
 priv struct Brief {
     schema: u64,
     cycle: u64,
@@ -102,7 +117,7 @@ priv struct Brief {
     journal: BriefJournal,
     versions: BriefVersions,
     budgets: BriefBudgets,
-    seeds: Vec<maeum.memory.Seed>,
+    seeds: Vec<BriefSeed>,
     attention: Vec<str>,
     calibration: BriefCalibration,
     materials: Vec<maeum.learn.Material>,
@@ -237,6 +252,49 @@ priv fn copy_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
     }
 }
 
+priv fn brief_of_seed(s: maeum.memory.Seed, body_cap: u64) -> BriefSeed {
+    let ids: Vec<maeum.model.Synapse> = s.links.clone()
+    let n = ids.len()
+    let idx: Vec<u64> = Vec.new()
+    let j: u64 = 0
+    while j < n { idx.push(j); j += 1 }
+    let a: u64 = 0
+    while a < n {
+        let best = a
+        let b = a + 1
+        while b < n {
+            let x = ids[idx[b]]
+            let y = ids[idx[best]]
+            let before = if x.weight_bp != y.weight_bp { x.weight_bp > y.weight_bp } else { x.target_id < y.target_id }
+            if before { best = b }
+            b += 1
+        }
+        let tmp = idx[a]
+        idx[a] = idx[best]
+        idx[best] = tmp
+        a += 1
+    }
+    let out_ids: Vec<str> = Vec.new()
+    let k: u64 = 0
+    while k < n {
+        out_ids.push(ids[idx[k]].target_id.clone())
+        k += 1
+    }
+    BriefSeed {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        body: maeum.memory.truncate_utf8(s.body, body_cap),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: s.hits,
+        importance: s.importance,
+        tone: s.tone,
+        last_recalled_at: s.last_recalled_at,
+        cues: s.cues.clone(),
+        links: out_ids,
+    }
+}
+
 pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u64, materials: Vec<maeum.learn.Material>, focus: Option<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let rule_body: Option<str> = .None
     let rf = std.path.join(p.harness, p.rule_file)
@@ -284,10 +342,14 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
     }
 
     // Attention competition: focus, open questions and recent events put relevant seeds on stage.
-    let brief_seeds = if r.kind is .Sleep {
+    let raw_seeds = if r.kind is .Sleep {
         maeum.memory.for_sleep_brief(state, 50, maeum.memory.BRIEF_BODY_CAP)?
     } else {
         maeum.memory.top_for_brief(state, maeum.memory.BRIEF_SEEDS_MAX, maeum.memory.BRIEF_BODY_CAP)?
+    }
+    let brief_seeds: Vec<BriefSeed> = Vec.new()
+    for rs in raw_seeds {
+        brief_seeds.push(brief_of_seed(rs, maeum.memory.BRIEF_BODY_CAP))
     }
     let attention: Vec<str> = Vec.new()
     let q = ""
@@ -316,19 +378,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
                 if bs.id == rs.id { seen = true }
             }
             if !seen {
-                brief_seeds.push(maeum.memory.Seed {
-                    id: rs.id.clone(),
-                    title: rs.title.clone(),
-                    body: rs.body.clone(),
-                    created_at: rs.created_at,
-                    source: rs.source.clone(),
-                    hits: rs.hits,
-                    importance: rs.importance,
-                    tone: rs.tone,
-                    last_recalled_at: rs.last_recalled_at,
-                    cues: rs.cues.clone(),
-                    links: rs.links.clone(),
-                })
+                brief_seeds.push(brief_of_seed(rs, maeum.memory.BRIEF_BODY_CAP))
                 attention.push(rs.id.clone())
             }
         }
@@ -669,7 +719,7 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
     for so in seed_ops {
         match so.op {
             .Update => {
-                let _ = maeum.memory.update_seed_full(state, so.id, so.title, so.body, so.importance, so.tone, so.cues, so.links)?
+                let _ = maeum.memory.update_seed_full(state, so.id, so.title, so.body, so.importance, so.tone, so.cues, so.links, now)?
             }
             .Forget => {
                 let _ = maeum.memory.forget_seed(state, so.id, so.reason, now)?

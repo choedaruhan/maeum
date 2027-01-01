@@ -752,3 +752,31 @@ test "sleep brief carries metacognitive calibration" {
         }
     }
 }
+
+test "brief seed view uses string links only" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        let p = maeum.policy.default_policy("/h")
+        let no_cues: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "T", "B", "learn", 2, 0, no_cues, ["s_0002".clone()].to_vec(), 1)?
+        let _ = maeum.cycle.breathe("/s", p, .None)?
+        let brief = std.sys.Fs.read_text("/s/inbox/brief-1.json")?
+        let v = maeum.jsonutil.parse(brief) ?? std.json.Value.Null
+        let seeds = maeum.jsonutil.field(v, "seeds")
+        match seeds {
+            .List { items } => {
+                assert items.len() == 1
+                let f = items[0]
+                assert maeum.jsonutil.field(f, "weight_bp") is .Null
+                assert maeum.jsonutil.field(f, "recent_recalls") is .Null
+                match maeum.jsonutil.field(f, "links") {
+                    .List { items } => {
+                        assert items.len() == 1
+                        assert (maeum.jsonutil.as_str(items[0]) ?? "") == "s_0002"
+                    }
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        }
+    }
+}

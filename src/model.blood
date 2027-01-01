@@ -7,6 +7,18 @@ pub const TONE_MIN: u64 = 0
 pub const TONE_MAX: u64 = 2
 pub const TONE_NEUTRAL: u64 = 0
 
+pub const SEED_SCHEMA_VERSION: u64 = 2
+pub const EXPLICIT_LINK_DEFAULT_BP: u64 = 3500
+pub const LINK_MAX: u64 = 24
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct Synapse {
+    pub target_id: str,
+    pub weight_bp: u64,
+    pub origin: str,
+    pub last_reinforced_at: u64,
+}
+
 @derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
 

@@ -15,7 +15,9 @@ pub struct Seed {
     pub tone: u64 = 0,
     pub last_recalled_at: Option<u64>,
     pub cues: Vec<str> = [],
-    pub links: Vec<str> = [],
+    pub links: Vec<maeum.model.Synapse> = [],
+    pub schema_version: u64 = 2,
+    pub recent_recalls: Vec<u64> = [],
 }
 
 @derive(std.Json)
@@ -98,7 +100,117 @@ priv fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
     parsed
 }
 
-priv fn write_seed(state: str, s: Seed) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn links_from_ids(ids: [str], now_ns: u64) -> Vec<maeum.model.Synapse> {
+    let out: Vec<maeum.model.Synapse> = Vec.new()
+    for id in ids {
+        if valid_seed_id(id) && !has_link(out, id) && out.len() < maeum.model.LINK_MAX {
+            out.push(maeum.model.Synapse {
+                target_id: id.clone(),
+                weight_bp: maeum.model.EXPLICIT_LINK_DEFAULT_BP,
+                origin: "explicit".clone(),
+                last_reinforced_at: now_ns,
+            })
+        }
+    }
+    out
+}
+
+priv fn has_link(links: [maeum.model.Synapse], id: str) -> bool {
+    for l in links {
+        if l.target_id == id { return true }
+    }
+    false
+}
+
+pub fn parse_seed_json(text: str) -> Option<Seed> {
+    let pv = maeum.jsonutil.parse(text)
+    if pv is .None { return .None }
+    let v = pv ?? std.json.Value.Null
+    if !std.json.Value.is_object(v) { return .None }
+    let id = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id")) ?? ""
+    if !valid_seed_id(id) { return .None }
+    let title = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "title")) ?? ""
+    let body = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "body")) ?? ""
+    let source = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "source")) ?? "unknown"
+    let created_at = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "created_at")) ?? 0
+    let hits = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "hits")) ?? 0
+    let importance = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "importance")) ?? maeum.model.IMPORTANCE_DEFAULT
+    let tone = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "tone")) ?? maeum.model.TONE_NEUTRAL
+    let last_recalled_at: Option<u64> = maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "last_recalled_at"))
+    let cues: Vec<str> = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(v, "cues")) ?? Vec.new()
+    let recent_field = maeum.jsonutil.field(v, "recent_recalls")
+    let recent_have = recent_field is .List { .. }
+    let recents: Vec<u64> = Vec.new()
+    if recent_have {
+        match recent_field {
+            .List { items } => {
+                for it in items.slice(0, items.len()) {
+                    let t = maeum.jsonutil.as_u64(it) ?? 0
+                    recents.push(t)
+                }
+            }
+            _ => {}
+        }
+    } else {
+        match last_recalled_at {
+            .Some(t) => recents.push(t),
+            .None => {}
+        }
+    }
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    match maeum.jsonutil.field(v, "links") {
+        .List { items } => {
+            for it in items.slice(0, items.len()) {
+                match it {
+                    .Str { value } => {
+                        if valid_seed_id(value) && !has_link(links, value) && links.len() < maeum.model.LINK_MAX {
+                            links.push(maeum.model.Synapse {
+                                target_id: value.clone(),
+                                weight_bp: maeum.model.EXPLICIT_LINK_DEFAULT_BP,
+                                origin: "explicit".clone(),
+                                last_reinforced_at: 0,
+                            })
+                        }
+                    }
+                    _ => {
+                        if std.json.Value.is_object(it) {
+                            let tid = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "target_id")) ?? ""
+                            if valid_seed_id(tid) && !has_link(links, tid) && links.len() < maeum.model.LINK_MAX {
+                                let w = maeum.jsonutil.as_u64(maeum.jsonutil.field(it, "weight_bp")) ?? maeum.model.EXPLICIT_LINK_DEFAULT_BP
+                                let origin = maeum.jsonutil.as_str(maeum.jsonutil.field(it, "origin")) ?? "explicit"
+                                let at = maeum.jsonutil.as_u64(maeum.jsonutil.field(it, "last_reinforced_at")) ?? 0
+                                links.push(maeum.model.Synapse {
+                                    target_id: tid.clone(),
+                                    weight_bp: w,
+                                    origin: origin.clone(),
+                                    last_reinforced_at: at,
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    .Some(Seed {
+        id: id.clone(),
+        title,
+        body,
+        created_at,
+        source,
+        hits,
+        importance,
+        tone,
+        last_recalled_at,
+        cues,
+        links,
+        schema_version: maeum.model.SEED_SCHEMA_VERSION,
+        recent_recalls: recents,
+    })
+}
+
+pub fn write_seed(state: str, s: Seed) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
     if !valid_seed_id(s.id) { return }
     let dir = seeds_dir(state)
     std.sys.Fs.make_dir_all(dir)?
@@ -117,10 +229,9 @@ pub fn load_all(state: str) -> Vec<Seed> needs { std.sys.Fs } fails { std.sys.Io
             let pv = read_opt(std.path.join(dir, e.name))
             if pv is .None { continue }
             let text = pv ?? ""
-            let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(text)
-            match dec {
-                .Ok(s) => out.push(s),
-                .Err(_) => {}
+            match parse_seed_json(text) {
+                .Some(s) => out.push(s),
+                .None => {}
             }
         }
     }
@@ -186,9 +297,16 @@ pub fn store_full_ext(state: str, title: str, body: str, source: str, importance
         let t = c.trim()
         if t.len() > 0 { clean_cues.push(truncate_utf8(t, 120)) }
     }
-    let clean_links: Vec<str> = Vec.new()
+    let clean_links: Vec<maeum.model.Synapse> = Vec.new()
     for l in links {
-        if l != id && valid_seed_id(l) && !clean_links.contains(l) { clean_links.push(l.clone()) }
+        if l != id && valid_seed_id(l) && !has_link(clean_links, l) && clean_links.len() < maeum.model.LINK_MAX {
+            clean_links.push(maeum.model.Synapse {
+                target_id: l.clone(),
+                weight_bp: maeum.model.EXPLICIT_LINK_DEFAULT_BP,
+                origin: "explicit".clone(),
+                last_reinforced_at: now_ns,
+            })
+        }
     }
     let s = Seed {
         id: id.clone(),
@@ -202,6 +320,8 @@ pub fn store_full_ext(state: str, title: str, body: str, source: str, importance
         last_recalled_at: .None,
         cues: clean_cues,
         links: clean_links,
+        schema_version: maeum.model.SEED_SCHEMA_VERSION,
+        recent_recalls: Vec.new(),
     }
     write_seed(state, s)?
     s
@@ -221,10 +341,9 @@ pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs 
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)
     if pv is .None { return .None }
-    let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(pv ?? "")
-    let s = match dec {
-        .Ok(v) => v,
-        .Err(_) => return .None,
+    let s = match parse_seed_json(pv ?? "") {
+        .Some(v) => v,
+        .None => return .None,
     }
     if s.id != id { return .None }
     let s2 = Seed {
@@ -239,6 +358,8 @@ pub fn get(state: str, id: str, now_ns: u64) -> Option<Seed> needs { std.sys.Fs 
         last_recalled_at: .Some(now_ns),
         cues: s.cues.clone(),
         links: s.links.clone(),
+        schema_version: s.schema_version,
+        recent_recalls: s.recent_recalls.clone(),
     }
     write_seed(state, s2)?
     .Some(s2)
@@ -394,7 +515,7 @@ priv fn rank(state: str, query: str) -> Vec<Seed> needs { std.sys.Fs } fails { s
                 let j: u64 = 0
                 while j < n {
                     if j != i {
-                        let connected = all[i].links.contains(all[j].id) || all[j].links.contains(all[i].id)
+                        let connected = has_link(all[i].links, all[j].id) || has_link(all[j].links, all[i].id)
                         if connected { nxt[j] = nxt[j] + boost }
                     }
                     j += 1
@@ -449,6 +570,8 @@ priv fn rank(state: str, query: str) -> Vec<Seed> needs { std.sys.Fs } fails { s
             last_recalled_at: s.last_recalled_at,
             cues: s.cues.clone(),
             links: s.links.clone(),
+            schema_version: s.schema_version,
+            recent_recalls: s.recent_recalls.clone(),
         })
         k += 1
     }
@@ -473,6 +596,8 @@ pub fn search(state: str, query: str, limit: u64) -> Vec<Seed> needs { std.sys.F
             last_recalled_at: s.last_recalled_at,
             cues: s.cues.clone(),
             links: s.links.clone(),
+            schema_version: s.schema_version,
+            recent_recalls: s.recent_recalls.clone(),
         })
         k += 1
     }
@@ -632,6 +757,8 @@ pub fn top_for_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs {
             last_recalled_at: s.last_recalled_at,
             cues: s.cues.clone(),
             links: s.links.clone(),
+            schema_version: s.schema_version,
+            recent_recalls: s.recent_recalls.clone(),
         })
         k += 1
     }
@@ -639,18 +766,17 @@ pub fn top_for_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs {
 }
 
 pub fn update_seed(state: str, id: str, title: str, body: str, importance: Option<u64>, tone: Option<u64>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    update_seed_full(state, id, title, body, importance, tone, .None, .None)?
+    update_seed_full(state, id, title, body, importance, tone, .None, .None, 0)?
 }
 
-pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: Option<u64>, tone: Option<u64>, cues: Option<Vec<str>>, links: Option<Vec<str>>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: Option<u64>, tone: Option<u64>, cues: Option<Vec<str>>, links: Option<Vec<str>>, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if !valid_seed_id(id) { return false }
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)
     if pv is .None { return false }
-    let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(pv ?? "")
-    let s = match dec {
-        .Ok(v) => v,
-        .Err(_) => return false,
+    let s = match parse_seed_json(pv ?? "") {
+        .Some(v) => v,
+        .None => return false,
     }
     if s.id != id { return false }
     let next_cues = match cues {
@@ -664,11 +790,25 @@ pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: 
         }
         .None => s.cues.clone(),
     }
-    let next_links = match links {
+    let next_links: Vec<maeum.model.Synapse> = match links {
         .Some(ls) => {
-            let clean: Vec<str> = Vec.new()
+            let clean: Vec<maeum.model.Synapse> = Vec.new()
             for l in ls {
-                if l != id && valid_seed_id(l) && !clean.contains(l) { clean.push(l.clone()) }
+                if l != id && valid_seed_id(l) && !has_link(clean, l) && clean.len() < maeum.model.LINK_MAX {
+                    let w = existing_explicit_weight(s.links, l) ?? maeum.model.EXPLICIT_LINK_DEFAULT_BP
+                    let at = existing_explicit_at(s.links, l) ?? now_ns
+                    clean.push(maeum.model.Synapse {
+                        target_id: l.clone(),
+                        weight_bp: w,
+                        origin: "explicit".clone(),
+                        last_reinforced_at: at,
+                    })
+                }
+            }
+            for old in s.links {
+                if old.origin != "explicit" && !has_link(clean, old.target_id) {
+                    clean.push(old.clone())
+                }
             }
             clean
         }
@@ -686,9 +826,25 @@ pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: 
         last_recalled_at: s.last_recalled_at,
         cues: next_cues,
         links: next_links,
+        schema_version: s.schema_version,
+        recent_recalls: s.recent_recalls.clone(),
     }
     write_seed(state, s2)?
     true
+}
+
+priv fn existing_explicit_weight(links: [maeum.model.Synapse], id: str) -> Option<u64> {
+    for l in links {
+        if l.origin == "explicit" && l.target_id == id { return .Some(l.weight_bp) }
+    }
+    .None
+}
+
+priv fn existing_explicit_at(links: [maeum.model.Synapse], id: str) -> Option<u64> {
+    for l in links {
+        if l.origin == "explicit" && l.target_id == id { return .Some(l.last_reinforced_at) }
+    }
+    .None
 }
 
 pub fn forget_seed(state: str, id: str, reason: str, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -696,10 +852,9 @@ pub fn forget_seed(state: str, id: str, reason: str, now_ns: u64) -> bool needs 
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)
     if pv is .None { return false }
-    let dec: Result<Seed, std.json.Bad> = try std.json.decode<Seed>(pv ?? "")
-    let s = match dec {
-        .Ok(v) => v,
-        .Err(_) => return false,
+    let s = match parse_seed_json(pv ?? "") {
+        .Some(v) => v,
+        .None => return false,
     }
     if s.id != id { return false }
     append_forgotten(state, s, reason, now_ns)?
@@ -745,6 +900,8 @@ pub fn for_sleep_brief(state: str, max_n: u64, body_cap: u64) -> Vec<Seed> needs
             last_recalled_at: s.last_recalled_at,
             cues: s.cues.clone(),
             links: s.links.clone(),
+            schema_version: s.schema_version,
+            recent_recalls: s.recent_recalls.clone(),
         })
         k += 1
     }
