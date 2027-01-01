@@ -70,6 +70,23 @@ priv fn is_stopword(tok: str) -> bool {
     words.contains(tok)
 }
 
+priv fn strip_particle(tok: str) -> str {
+    if tok.len() < 6 || tok.byte(0) < 0x80 { return tok.clone() }
+    let suffixes: Vec<str> = [
+        "에서는", "으로는", "에서도", "에게서", "한테서", "으로써", "이라고", "이라는",
+        "이랑", "에서", "에게", "한테", "으로", "까지", "부터", "처럼", "보다", "하고",
+        "이나", "라도", "이라도", "께서", "에는", "에도", "과는", "와는", "만큼", "대로",
+        "조차", "마저", "밖에", "은", "는", "이", "가", "을", "를", "의", "에", "로",
+        "와", "과", "도", "만", "나", "랑", "께", "라고", "라는"
+    ].to_vec()
+    for suf in suffixes {
+        if tok.ends_with(suf) && tok.len() - suf.len() >= 6 {
+            return tok[0..tok.len() - suf.len()].clone()
+        }
+    }
+    tok.clone()
+}
+
 priv fn char_bounds(s: str) -> Vec<u64> {
     let b: Vec<u64> = Vec.new()
     b.push(0)
@@ -108,8 +125,10 @@ priv fn query_feature_list(query: str) -> Vec<QFeature> {
     let low = std.text.ascii_lower_str(query)
     let group: u64 = 0
     for raw in low.split(" ") {
-        let tok = trim_token(raw).clone()
-        if tok.len() == 0 || is_stopword(tok) { continue }
+        let raw1 = trim_token(raw).clone()
+        if raw1.len() == 0 || is_stopword(raw1) { continue }
+        let tok = strip_particle(raw1)
+        if tok.len() == 0 { continue }
         add_feature(mut out, tok, 3, group)
         let bounds = char_bounds(tok)
         let n = bounds.len() - 1
