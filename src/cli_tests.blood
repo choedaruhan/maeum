@@ -401,3 +401,25 @@ test "passive recall and read log telemetry without mutating hits" {
         assert maeum.cli.run(["maeum", "read", "s_9999"].to_vec()) == 1
     }
 }
+
+test "verify command exits 0 on improvement and logs rejected on regression" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Fs.make_dir_all("/st/eval")?
+        let base = r#"{"total":1,"passed":1,"recall3_bp":0,"recall5_bp":0,"mrr_bp":5000,"associative_hit_bp":0,"miss_accuracy_bp":0,"top5_exposure_bp":0,"outcomes":[{"id":"c1","passed":true,"status":"recollected","expected_status":"recollected","top3":[],"expected_status_ok":true,"missing_top3":[],"missing_top5":[],"forbidden_top3":[],"metric_bp":5000}]}"#
+        let better = r#"{"total":1,"passed":1,"recall3_bp":0,"recall5_bp":0,"mrr_bp":10000,"associative_hit_bp":0,"miss_accuracy_bp":0,"top5_exposure_bp":0,"outcomes":[{"id":"c1","passed":true,"status":"recollected","expected_status":"recollected","top3":[],"expected_status_ok":true,"missing_top3":[],"missing_top5":[],"forbidden_top3":[],"metric_bp":10000}]}"#
+        let worse = r#"{"total":1,"passed":0,"recall3_bp":0,"recall5_bp":0,"mrr_bp":0,"associative_hit_bp":0,"miss_accuracy_bp":0,"top5_exposure_bp":0,"outcomes":[{"id":"c1","passed":false,"status":"familiar","expected_status":"recollected","top3":[],"expected_status_ok":false,"missing_top3":[],"missing_top5":[],"forbidden_top3":[],"metric_bp":0}]}"#
+        std.sys.write_text("/st/eval/base.json", base)?
+        std.sys.write_text("/st/eval/better.json", better)?
+        std.sys.write_text("/st/eval/worse.json", worse)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "verify", "/st/eval/base.json", "/st/eval/better.json"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("PASS")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "verify", "/st/eval/base.json", "/st/eval/worse.json"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("FAIL")
+        let rej = std.sys.Fs.read_text("/st/eval/rejected.jsonl")?
+        assert rej.contains("regressed_items")
+    }
+}

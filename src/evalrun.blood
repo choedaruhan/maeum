@@ -18,11 +18,13 @@ pub struct EvalOutcome {
     pub id: str,
     pub passed: bool,
     pub status: str,
+    pub expected_status: str,
     pub top3: Vec<str>,
     pub expected_status_ok: bool,
     pub missing_top3: Vec<str>,
     pub missing_top5: Vec<str>,
     pub forbidden_top3: Vec<str>,
+    pub metric_bp: u64,
 }
 
 @derive(std.Json, std.Eq, std.Show)
@@ -132,6 +134,7 @@ pub fn run(state: str, cases_path: str, now_ns: u64) -> Result<EvalSummary, str>
         }
         // MRR: first expected id in top5
         let has_expected = c.must_include_top3.len() + c.must_include_top5.len() > 0
+        let case_metric: u64 = 0
         if has_expected {
             mrr_den += 1
             let best_rank: u64 = 0
@@ -142,11 +145,16 @@ pub fn run(state: str, cases_path: str, now_ns: u64) -> Result<EvalSummary, str>
                 if want && best_rank == 0 { best_rank = t + 1 }
                 t += 1
             }
-            if best_rank == 1 { mrr_sum += 10000 }
-            else if best_rank == 2 { mrr_sum += 5000 }
-            else if best_rank == 3 { mrr_sum += 3333 }
-            else if best_rank == 4 { mrr_sum += 2500 }
-            else if best_rank == 5 { mrr_sum += 2000 }
+            if best_rank == 1 { case_metric = 10000 }
+            else if best_rank == 2 { case_metric = 5000 }
+            else if best_rank == 3 { case_metric = 3333 }
+            else if best_rank == 4 { case_metric = 2500 }
+            else if best_rank == 5 { case_metric = 2000 }
+            mrr_sum += case_metric
+        } else if c.expected_status == "miss" {
+            case_metric = if status == "miss" { 10000 } else { 0 }
+        } else {
+            case_metric = if status == c.expected_status { 10000 } else { 0 }
         }
         if c.bonus_associative.len() > 0 {
             assoc_den += 1
@@ -174,11 +182,13 @@ pub fn run(state: str, cases_path: str, now_ns: u64) -> Result<EvalSummary, str>
             id: c.id.clone(),
             passed: ok,
             status: status,
+            expected_status: c.expected_status.clone(),
             top3,
             expected_status_ok: status_ok,
             missing_top3: missing3,
             missing_top5: missing5,
             forbidden_top3: forbidden,
+            metric_bp: case_metric,
         })
     }
     let max_seen: u64 = 0
@@ -199,4 +209,114 @@ pub fn run(state: str, cases_path: str, now_ns: u64) -> Result<EvalSummary, str>
         top5_exposure_bp: exposure,
         outcomes,
     })
+}
+
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct VerifyResult {
+    pub passed: bool,
+    pub improved: u64,
+    pub regressed: u64,
+    pub same: u64,
+    pub new_failures: u64,
+    pub false_positives_base: u64,
+    pub false_positives_candidate: u64,
+    pub delta_bp: i64,
+    pub reason: str,
+}
+
+@derive(std.Json)
+priv struct RejectedLine {
+    ts: u64,
+    kind: str,
+    baseline: str,
+    candidate: str,
+    improved: u64,
+    regressed: u64,
+    new_failures: u64,
+    false_positives_base: u64,
+    false_positives_candidate: u64,
+    delta_bp: i64,
+    verdict: str,
+    reason: str,
+}
+
+pub fn verify(baseline_text: str, candidate_text: str) -> Result<VerifyResult, str> {
+    let bd: Result<EvalSummary, std.json.Bad> = try std.json.decode<EvalSummary>(baseline_text)
+    let b = match bd { .Ok(v) => v, .Err(_) => return .Err("bad baseline summary".clone()) }
+    let cd: Result<EvalSummary, std.json.Bad> = try std.json.decode<EvalSummary>(candidate_text)
+    let c = match cd { .Ok(v) => v, .Err(_) => return .Err("bad candidate summary".clone()) }
+    let improved: u64 = 0
+    let regressed: u64 = 0
+    let same: u64 = 0
+    let new_failures: u64 = 0
+    let fp_base: u64 = 0
+    let fp_cand: u64 = 0
+    let delta: i64 = 0
+    for bo in b.outcomes {
+        let found: Option<EvalOutcome> = .None
+        for co in c.outcomes {
+            if co.id == bo.id { found = .Some(co.clone()) }
+        }
+        match found {
+            .None => return .Err("candidate missing case ${bo.id}"),
+            .Some(co) => {
+                if bo.expected_status == "miss" {
+                    if bo.status != "miss" { fp_base += 1 }
+                    if co.status != "miss" { fp_cand += 1 }
+                }
+                if bo.passed && !co.passed { new_failures += 1 }
+                if co.metric_bp > bo.metric_bp {
+                    improved += 1
+                    delta += co.metric_bp.to_i64() - bo.metric_bp.to_i64()
+                } else if co.metric_bp < bo.metric_bp {
+                    regressed += 1
+                    delta += co.metric_bp.to_i64() - bo.metric_bp.to_i64()
+                } else {
+                    same += 1
+                }
+            }
+        }
+    }
+    let reason = if regressed > 0 { "regressed_items".clone() }
+        else if new_failures > 0 { "new_failures".clone() }
+        else if fp_cand > fp_base { "false_positive_increase".clone() }
+        else if improved == 0 { "no_improvement".clone() }
+        else { "ok".clone() }
+    let passed = improved >= 1 && regressed == 0 && new_failures == 0 && fp_cand <= fp_base
+    .Ok(VerifyResult {
+        passed,
+        improved,
+        regressed,
+        same,
+        new_failures,
+        false_positives_base: fp_base,
+        false_positives_candidate: fp_cand,
+        delta_bp: delta,
+        reason,
+    })
+}
+
+pub fn record_rejected(state: str, baseline_path: str, candidate_path: str, res: VerifyResult, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(state, "eval"))?
+    let path = std.path.join(state, "eval/rejected.jsonl")
+    let cur = std.sys.Fs.read_text(path) catch { _ => "".clone() }
+    let out = cur.clone()
+    let line = RejectedLine {
+        ts: now_ns,
+        kind: "verify".clone(),
+        baseline: baseline_path.clone(),
+        candidate: candidate_path.clone(),
+        improved: res.improved,
+        regressed: res.regressed,
+        new_failures: res.new_failures,
+        false_positives_base: res.false_positives_base,
+        false_positives_candidate: res.false_positives_candidate,
+        delta_bp: res.delta_bp,
+        verdict: "rejected".clone(),
+        reason: res.reason.clone(),
+    }
+    out.push(std.json.encode<RejectedLine>(line))
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
 }

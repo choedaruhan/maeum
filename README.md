@@ -47,7 +47,7 @@ maeum read <id> [--json]` / `maeum seeds` — 한국어 조사·어미를 버린
 - **주의 경쟁(작업버릇의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
 - **분별(慧):** 씨앗마다 `importance`(1 note / 2 working / 3 core) — Thinker가 매기고 sleep에서 조정, 브리프 정렬·망각이 무게를 먼저 봄. `maeum learn --focus "<관심사>"`로 배우기 전에 무엇이 소중한지 묻고, 잡학은 버림
-- **평가 `maeum eval [--file <path>] [--json]`** — 상태 로컬의 `<state>/evals/retrieval.json`으로 검색 품질(Recall@3/5·MRR·연상 적중·miss 정확도·top5 노출)을 읽기 전용으로 측정
+- **평가 `maeum eval [--file <path>] [--json]`** — 상태 로컬의 `<state>/evals/retrieval.json`으로 검색 품질(Recall@3/5·MRR·연상 적중·miss 정확도·top5 노출)을 읽기 전용으로 측정. `--json`의 `outcomes[].metric_bp`(연속 문항 점수)를 저장한 뒤 원자적 변경 하나를 적용하고 `maeum verify baseline.json candidate.json`으로 **래칫 게이트**(개선≥1·퇴보 0·기존 통과 유지·오탐 증가 0)를 통과한 변경만 채택한다. 실패는 `<state>/eval/rejected.jsonl`에 기록 (`docs/notes/ratchet.md`)
 - **메타인지 보정:** sleep 브리프의 `calibration` — `overrated`(importance 3인데 한 번도 recall 안 된 씨앗) · `underrated`(note인데 recall된 씨앗)을 Thinker가 점검해 승격/강등
 - **잠 `maeum sleep`(수면 정선·전식득지):** Thinker가 씨앗을 검토해 `seed_ops`로 승격·병합·일반화(`update`)하고 잊힐 것을 스스로 놓아줌(`forget`). 브리프는 상위 검토(약 3/5)와 함께 **cues/links가 아직 없는 씨앗을 우선** 채워 넣어 여러 사이클에 걸쳐 전체를 보강한다. 완료 시 시냅스 지연 감쇠·가지치기·항상성을 먼저 적용하고, 상태를 바꾸기 전 `<state>/snapshots/<seq>/`에 최근 7개 스냅샷을 남기며, 모든 변경은 `<state>/memory/history.jsonl`에 이력으로 남음
 - **팔식 매핑(설계 어휘):** 전5식=오문 관찰(이벤트), 제6식=사고(Thinker), 제7식=자기모델(자기 하네스·일지·버전·씨앗), 제8식=버릇(씨앗 저장소)
@@ -113,6 +113,7 @@ maeum recall --id <id>
 maeum read <id> [--json]
 maeum seeds [--json]
 maeum eval [--file <path>] [--json]
+maeum verify <baseline.json> <candidate.json> [--json]
 ```
 
 종료 코드: 0 정상(pending 포함), 1 실패, 2 사용법 오류.

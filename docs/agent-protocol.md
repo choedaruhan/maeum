@@ -206,6 +206,11 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   state (valid response only), maeum snapshots seeds + forgotten log to
   `<state>/snapshots/<seq>/memory/` (keeps 7 newest numeric seqs, idempotent per seq) and runs
   local maintenance (decay, pruning, homeostasis) before applying `seed_ops` and new seeds.
+- Ratchet: save `maeum eval --json` as baseline, apply ONE atomic change, save candidate, run
+  `maeum verify baseline.json candidate.json`. It passes (exit 0) only when itemwise continuous
+  `metric_bp` has improved>=1, regressed=0, no previously-passing case fails, and miss false
+  positives do not increase. Failures (exit 1) append a line to `<state>/eval/rejected.jsonl`.
+  See `docs/notes/ratchet.md`.
 - Evaluation: `maeum eval [--file <path>] [--json]` reads `<state>/evals/retrieval.json`
   `{"cases":[{"id","category","query","must_include_top3":[],"must_include_top5":[],
   "bonus_associative":[],"must_not_top3":[],"expected_status":"recollected|familiar|miss",

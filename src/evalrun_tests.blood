@@ -45,3 +45,40 @@ test "eval run computes pass and metrics and is read-only" {
         match missing { .Ok(_) => assert false, .Err(e) => assert e == "cannot read cases" }
     }
 }
+
+priv fn mini_summary(id: str, passed: bool, status: str, expected: str, metric: u64) -> str {
+    let pass_bit = if passed { "1" } else { "0" }
+    let bool_text = if passed { "true" } else { "false" }
+    "{\"total\":1,\"passed\":${pass_bit},\"recall3_bp\":0,\"recall5_bp\":0,\"mrr_bp\":0,\"associative_hit_bp\":0,\"miss_accuracy_bp\":0,\"top5_exposure_bp\":0,\"outcomes\":[{\"id\":\"${id}\",\"passed\":${bool_text},\"status\":\"${status}\",\"expected_status\":\"${expected}\",\"top3\":[],\"expected_status_ok\":true,\"missing_top3\":[],\"missing_top5\":[],\"forbidden_top3\":[],\"metric_bp\":${metric}}]}"
+}
+
+test "verify enforces paired ratchet gates" {
+    let base = mini_summary("c1", true, "recollected", "recollected", 5000)
+    let better = mini_summary("c1", true, "recollected", "recollected", 10000)
+    let same = mini_summary("c1", true, "recollected", "recollected", 5000)
+    let worse = mini_summary("c1", false, "familiar", "recollected", 0)
+    let p = match maeum.evalrun.verify(base, better) { .Ok(v) => v, .Err(_) => return }
+    assert p.passed
+    assert p.improved == 1
+    assert p.regressed == 0
+    assert p.delta_bp == 5000
+    let s = match maeum.evalrun.verify(base, same) { .Ok(v) => v, .Err(_) => return }
+    assert !s.passed
+    assert s.reason == "no_improvement"
+    let w = match maeum.evalrun.verify(base, worse) { .Ok(v) => v, .Err(_) => return }
+    assert !w.passed
+    assert w.regressed == 1
+    assert w.reason == "regressed_items"
+    match maeum.evalrun.verify("bad", better) { .Err(e) => assert e == "bad baseline summary", .Ok(_) => assert false }
+}
+
+test "eval outcomes expose continuous per-item metric" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        std.sys.Fs.make_dir_all("/s/evals")?
+        std.sys.write_text("/s/evals/retrieval.json", r#"{"cases":[{"id":"c1","query":"dark colors","expected_status":"recollected","must_include_top3":["s_0001"]},{"id":"c2","query":"zzz","expected_status":"miss"}]}"#)?
+        let r = match maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200) { .Ok(v) => v, .Err(_) => return }
+        assert r.outcomes[0].metric_bp == 10000
+        assert r.outcomes[1].metric_bp == 10000
+    }
+}
