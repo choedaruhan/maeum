@@ -507,6 +507,18 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
         if dirty[i] { maeum.memory.write_seed(state, work[i].clone())? }
         i += 1
     }
+    let recalled_ids: Vec<str> = Vec.new()
+    for idx in ridx { recalled_ids.push(work[idx].id.clone()) }
+    maeum.memory.append_history(state, "recalled", recalled_ids, .None, maeum.retrieval.status_str(r.status), now_ns)?
+    let reinforced_ids: Vec<str> = Vec.new()
+    i = 0
+    while i < n {
+        if dirty[i] { reinforced_ids.push(work[i].id.clone()) }
+        i += 1
+    }
+    if reinforced_ids.len() > 0 {
+        maeum.memory.append_history(state, "reinforced", reinforced_ids, .None, "".clone(), now_ns)?
+    }
     let results: Vec<RankedSeed> = Vec.new()
     a = 0
     while a < ridx.len() {

@@ -21,6 +21,29 @@ pub struct Seed {
 }
 
 @derive(std.Json)
+priv struct HistoryLine {
+    at: u64,
+    kind: str,
+    ids: Vec<str>,
+    cycle: Option<u64>,
+    note: str,
+}
+
+pub fn append_history(state: str, kind: str, ids: [str], cycle: Option<u64>, note: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = memory_dir(state)
+    std.sys.Fs.make_dir_all(dir)?
+    let path = std.path.join(dir, "history.jsonl")
+    let cur = read_opt(path) ?? ""
+    let out = cur.clone()
+    let idv: Vec<str> = Vec.new()
+    for x in ids { idv.push(x.clone()) }
+    let line = HistoryLine { at: now_ns, kind: kind.clone(), ids: idv, cycle, note: note.clone() }
+    out.push(std.json.encode<HistoryLine>(line))
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+@derive(std.Json)
 priv struct ForgottenLine {
     id: str,
     title: str,
@@ -324,6 +347,7 @@ pub fn store_full_ext(state: str, title: str, body: str, source: str, importance
         recent_recalls: Vec.new(),
     }
     write_seed(state, s)?
+    append_history(state, "seed_stored", [id.clone()].to_vec(), .None, source.clone(), now_ns)?
     s
 }
 
@@ -702,6 +726,7 @@ pub fn forget_excess(state: str, max_seeds: u64, protect: [str], now_ns: u64) ->
         let s = all[vi]
         append_forgotten(state, s, "", now_ns)?
         std.sys.Fs.remove(std.path.join(seeds_dir(state), "${s.id}.json"))?
+        append_history(state, "seed_forgotten", [s.id.clone()].to_vec(), .None, "excess".clone(), now_ns)?
         forgotten += 1
         remaining -= 1
     }
@@ -830,6 +855,7 @@ pub fn update_seed_full(state: str, id: str, title: str, body: str, importance: 
         recent_recalls: s.recent_recalls.clone(),
     }
     write_seed(state, s2)?
+    append_history(state, "seed_updated", [id.clone()].to_vec(), .None, "".clone(), now_ns)?
     true
 }
 
@@ -859,6 +885,7 @@ pub fn forget_seed(state: str, id: str, reason: str, now_ns: u64) -> bool needs 
     if s.id != id { return false }
     append_forgotten(state, s, reason, now_ns)?
     std.sys.Fs.remove(path)?
+    append_history(state, "seed_forgotten", [id.clone()].to_vec(), .None, reason.clone(), now_ns)?
     true
 }
 

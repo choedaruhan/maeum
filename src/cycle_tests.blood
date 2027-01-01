@@ -780,3 +780,52 @@ test "brief seed view uses string links only" {
         }
     }
 }
+
+test "invalid sleep leaves no snapshot; valid completion snapshots once" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/s", p)?
+        }
+        provide { maeum.thinker.Thinker.Fake(.Some("{bad json".clone())) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            match o { .Failed { message } => assert message.contains("invalid response"), _ => assert false }
+        }
+        assert !(std.sys.Fs.exists("/s/snapshots") catch { _ => false })
+        let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp.clone())) } {
+            let o = maeum.cycle.sleep("/s", p)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        assert std.sys.Fs.exists("/s/snapshots/1/memory/seeds/s_0001.json") catch { _ => false }
+        // snapshot preserves pre-mutation copy and retry-safe existence
+        let snap = std.sys.Fs.read_text("/s/snapshots/1/memory/seeds/s_0001.json")?
+        assert snap.contains("\"title\":\"one\"")
+    }
+}
+
+test "sleep snapshots keep only the seven newest" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let _ = maeum.memory.store("/s", "one", "b1", "learn", 1)?
+        let c: u64 = 1
+        while c <= 9 {
+            provide { maeum.thinker.Thinker.Fake(.None) } {
+                let _ = maeum.cycle.sleep("/s", p)?
+            }
+            let resp = "{\"cycle\":${c},\"mode\":\"sleep\",\"journal\":[],\"candidates\":[]}"
+            provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+                let o = maeum.cycle.sleep("/s", p)?
+                assert o == .Done { applied: 0, rejected: 0 }
+            }
+            c += 1
+        }
+        let entries = std.sys.Fs.list("/s/snapshots")?
+        let dirs: u64 = 0
+        for e in entries { if e.kind is .Dir { dirs += 1 } }
+        assert dirs == 7
+        assert std.sys.Fs.exists("/s/snapshots/9") catch { _ => false }
+        assert !(std.sys.Fs.exists("/s/snapshots/1") catch { _ => false })
+    }
+}

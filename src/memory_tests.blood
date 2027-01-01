@@ -455,3 +455,17 @@ test "update replaces explicit links but keeps learned" {
         assert mut_learned
     }
 }
+
+test "seed history logs store update forget" {
+    provide { std.sys.MemFs } {
+        let a = maeum.memory.store("/s", "T", "B", "learn", 1)?
+        let _ = maeum.memory.update_seed("/s", "s_0001", "T2", "B2", .None, .None)?
+        let _ = maeum.memory.forget_seed("/s", "s_0001", "dup", 2)?
+        let hist = std.sys.Fs.read_text("/s/memory/history.jsonl")?
+        let lines = hist.lines()
+        assert lines.len() >= 3
+        assert hist.contains("\"kind\":\"seed_stored\"")
+        assert hist.contains("\"kind\":\"seed_updated\"")
+        assert hist.contains("\"kind\":\"seed_forgotten\"")
+    }
+}

@@ -13,6 +13,8 @@ pub fn maintain(state: str, now_ns: u64) -> u64 needs { std.sys.Fs } fails { std
         }
         i += 1
     }
+    let no_ids: Vec<str> = Vec.new()
+    maeum.memory.append_history(state, "sleep_maintained", no_ids, .None, std.text.show(changed), now_ns)?
     changed
 }
 
