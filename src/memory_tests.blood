@@ -11,27 +11,6 @@ test "truncate_utf8 respects char boundaries" {
     assert maeum.memory.truncate_utf8("가가가", 4) == "가"
 }
 
-test "query tokens lowercase and dedupe" {
-    let t = maeum.memory.query_tokens("Dark  colors dark")
-    assert t.len() == 2
-    assert t[0] == "dark"
-    assert t[1] == "colors"
-}
-
-test "score_seed weights title and body" {
-    let s = maeum.memory.Seed {
-        id: "s_0001".clone(),
-        title: "Dark mode".clone(),
-        body: "nice colors".clone(),
-        created_at: 0,
-        source: "learn".clone(),
-        hits: 0,
-        last_recalled_at: .None,
-    }
-    let tokens = ["dark".clone(), "colors".clone()].to_vec()
-    assert maeum.memory.score_seed(s, tokens) == 3
-}
-
 test "store assigns sequential ids and writes seed files" {
     provide { std.sys.MemFs } {
         let a = maeum.memory.store("/s", "T1", "B1", "learn", 5)?
@@ -51,26 +30,6 @@ test "store assigns sequential ids and writes seed files" {
         assert all[0].id == "s_0001"
         assert all[1].id == "s_0002"
         assert maeum.memory.count("/s") == 2
-    }
-}
-
-test "recall ranks, bumps hits, and persists" {
-    provide { std.sys.MemFs } {
-        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
-        let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 2)?
-        let _ = maeum.memory.store("/s", "PPT deck", "slides", "learn", 3)?
-        let hits = maeum.memory.recall("/s", "dark colors", 5, 9)?
-        assert hits.len() == 1
-        assert hits[0].id == "s_0001"
-        assert hits[0].hits == 1
-        assert hits[0].last_recalled_at == .Some(9)
-        let all = maeum.memory.load_all("/s")?
-        assert all[0].hits == 1
-        let hits2 = maeum.memory.recall("/s", "jwt tokens", 5, 10)?
-        assert hits2.len() == 1
-        assert hits2[0].id == "s_0002"
-        assert maeum.memory.recall("/s", "zzz", 5, 11)?.len() == 0
-        assert maeum.memory.recall("/s", "   ", 5, 11)?.len() == 0
     }
 }
 
@@ -120,7 +79,7 @@ test "forget prefers lowest hits" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "alpha", "x", "learn", 1)?
         let _ = maeum.memory.store("/s", "beta", "x", "learn", 2)?
-        let _ = maeum.memory.recall("/s", "alpha", 5, 10)?
+        let _ = maeum.memory.get("/s", "s_0001", 10)?
         let _ = maeum.memory.store("/s", "gamma", "x", "learn", 3)?
         let forgot = maeum.memory.forget_excess("/s", 2, ["s_0003"], 20)?
         assert forgot == 1
@@ -169,11 +128,11 @@ test "top_for_brief orders by hits then recency and truncates body" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "low", "l", "learn", 1)?
         let _ = maeum.memory.store("/s", "hot", "h", "learn", 2)?
-        let _ = maeum.memory.recall("/s", "hot", 5, 10)?
+        let _ = maeum.memory.get("/s", "s_0002", 10)?
         let _ = maeum.memory.store("/s", "hot2", "h2", "learn", 3)?
-        let _ = maeum.memory.recall("/s", "hot2", 5, 20)?
+        let _ = maeum.memory.get("/s", "s_0003", 20)?
         let _ = maeum.memory.store("/s", "hot3", "h3", "learn", 4)?
-        let _ = maeum.memory.recall("/s", "hot3", 5, 30)?
+        let _ = maeum.memory.get("/s", "s_0004", 30)?
         let i: u64 = 0
         while i < 8 {
             let _ = maeum.memory.store("/s", "extra", "e", "learn", 100 + i)?
@@ -285,12 +244,12 @@ test "search ranks without bumping hits" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
         let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 2)?
-        let r = maeum.memory.search("/s", "dark colors", 5)?
+        let r = maeum.retrieval.search("/s", "dark colors", 5, 10)?
         assert r.len() == 1
         assert r[0].id == "s_0001"
         assert r[0].hits == 0
         assert maeum.memory.load_all("/s")?[0].hits == 0
-        assert maeum.memory.search("/s", "zzz", 5)?.len() == 0
+        assert maeum.retrieval.search("/s", "zzz", 5, 10)?.len() == 0
     }
 }
 
@@ -311,7 +270,6 @@ test "tone surfaces caution and prefer seeds and is updatable" {
             .None => 9,
         }
         assert gt == 2
-        let _ = maeum.memory.recall("/s", "prefer", 5, 11)?
         let all = maeum.memory.load_all("/s")?
         assert all[1].tone == 1
         assert maeum.memory.update_seed("/s", "s_0001", "neutral", "n", .None, .Some(2))?
@@ -333,14 +291,14 @@ test "korean question retrieval handles particles and drops noise words" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "접근성 수정은 네이티브 요소가 기본", "버튼과 포커스 점을 점검한다", "learn", 1)?
         let _ = maeum.memory.store("/s", "추천 문헌은 실재를 확인한 것만", "서지 정보를 지어내지 않는다", "learn", 2)?
-        let r = maeum.memory.search("/s", "문헌 추천할 때 조심할 점", 5)?
+        let r = maeum.retrieval.search("/s", "문헌 추천할 때 조심할 점", 5, 10)?
         assert r.len() == 1
         assert r[0].id == "s_0002"
         let _ = maeum.memory.store("/s", "심사 기준은 보기 전에 못 박는다", "바꾸려면 드러낸다", "learn", 3)?
-        let r2 = maeum.memory.search("/s", "심사 기준을 바꾸면?", 5)?
+        let r2 = maeum.retrieval.search("/s", "심사 기준을 바꾸면?", 5, 10)?
         assert r2.len() == 1
         assert r2[0].id == "s_0003"
-        assert maeum.memory.search("/s", "어떻게 무엇을 왜", 5)?.len() == 0
+        assert maeum.retrieval.search("/s", "어떻게 무엇을 왜", 5, 10)?.len() == 0
     }
 }
 
@@ -349,7 +307,7 @@ test "retrieval prefers rare terms over common ones" {
         let _ = maeum.memory.store("/s", "일반 원칙", "검토가 필요하다", "learn", 1)?
         let _ = maeum.memory.store("/s", "일반 원칙 둘", "검토가 필요하다", "learn", 2)?
         let _ = maeum.memory.store("/s", "희귀 표본", "검토가 필요하다", "learn", 3)?
-        let r = maeum.memory.search("/s", "희귀 검토", 5)?
+        let r = maeum.retrieval.search("/s", "희귀 검토", 5, 10)?
         assert r.len() == 3
         assert r[0].id == "s_0003"
     }
@@ -364,7 +322,7 @@ test "cues retrieve seeds by alternative wording" {
         }
         let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
         let _ = maeum.memory.store_many("/s", drafts, "learn", 1)?
-        let r = maeum.memory.search("/s", "리뷰 기준표", 5)?
+        let r = maeum.retrieval.search("/s", "리뷰 기준표", 5, 10)?
         assert r.len() == 1
         assert r[0].cues.len() == 2
     }
@@ -374,14 +332,9 @@ test "links spread activation to related seeds" {
     provide { std.sys.MemFs } {
         let a = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
         assert a.id == "s_0001"
-        let d = maeum.model.SeedDraft {
-            title: "JWT review".clone(),
-            body: "validate tokens".clone(),
-            links: ["s_0001".clone()].to_vec(),
-        }
-        let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
-        let _ = maeum.memory.store_many("/s", drafts, "learn", 2)?
-        let r = maeum.memory.search("/s", "dark colors", 5)?
+        let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 2)?
+        assert maeum.memory.update_seed_full("/s", "s_0001", "Dark mode colors", "contrast tips", .None, .None, .None, .Some(["s_0002".clone()].to_vec()), 2)?
+        let r = maeum.retrieval.search("/s", "dark colors", 5, 10)?
         assert r.len() == 2
         assert r[0].id == "s_0001"
         assert r[1].id == "s_0002"
@@ -392,7 +345,7 @@ test "update_seed_full changes cues and links" {
     provide { std.sys.MemFs } {
         let _ = maeum.memory.store("/s", "Dark mode", "colors", "learn", 1)?
         assert maeum.memory.update_seed_full("/s", "s_0001", "Dark mode", "colors", .None, .None, .Some(["야간 테마".clone()].to_vec()), .Some(["s_0002".clone()].to_vec()), 1)?
-        let r = maeum.memory.search("/s", "야간 테마", 5)?
+        let r = maeum.retrieval.search("/s", "야간 테마", 5, 10)?
         assert r.len() == 1
         assert r[0].links.len() == 1
     }

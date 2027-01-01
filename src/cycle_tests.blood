@@ -720,7 +720,7 @@ test "sleep brief carries metacognitive calibration" {
         let p = maeum.policy.default_policy("/h")
         let _ = maeum.memory.store_with_importance("/s", "core unused", "c", "learn", 3, 1)?
         let _ = maeum.memory.store_with_importance("/s", "note used", "alpha", "learn", 1, 2)?
-        let _ = maeum.memory.recall("/s", "alpha", 5, 3)?
+        let _ = maeum.memory.get("/s", "s_0002", 3)?
         provide { maeum.thinker.Thinker.Fake(.None) } {
             let _ = maeum.cycle.sleep("/s", p)?
         }
