@@ -5,7 +5,7 @@
 #   <DEST>/harness/AGENTS.md
 set -eu
 STATE="${MAEUM_STATE:-$HOME/.maeum}"
-DEST="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/maeum-backup}"
+DEST="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/maeum}"
 
 if [ ! -d "$STATE" ]; then
   echo "maeum backup: no state at $STATE" >&2
