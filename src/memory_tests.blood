@@ -352,3 +352,46 @@ test "retrieval prefers rare terms over common ones" {
         assert r[0].id == "s_0003"
     }
 }
+
+test "cues retrieve seeds by alternative wording" {
+    provide { std.sys.MemFs } {
+        let d = maeum.model.SeedDraft {
+            title: "심사 기준은 먼저 못 박는다".clone(),
+            body: "원고를 보기 전에 기준을 고정한다".clone(),
+            cues: ["평가 잣대".clone(), "리뷰 기준표".clone()].to_vec(),
+        }
+        let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
+        let _ = maeum.memory.store_many("/s", drafts, "learn", 1)?
+        let r = maeum.memory.search("/s", "리뷰 기준표", 5)?
+        assert r.len() == 1
+        assert r[0].cues.len() == 2
+    }
+}
+
+test "links spread activation to related seeds" {
+    provide { std.sys.MemFs } {
+        let a = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
+        assert a.id == "s_0001"
+        let d = maeum.model.SeedDraft {
+            title: "JWT review".clone(),
+            body: "validate tokens".clone(),
+            links: ["s_0001".clone()].to_vec(),
+        }
+        let drafts: Vec<maeum.model.SeedDraft> = [d].to_vec()
+        let _ = maeum.memory.store_many("/s", drafts, "learn", 2)?
+        let r = maeum.memory.search("/s", "dark colors", 5)?
+        assert r.len() == 2
+        assert r[0].id == "s_0001"
+        assert r[1].id == "s_0002"
+    }
+}
+
+test "update_seed_full changes cues and links" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "Dark mode", "colors", "learn", 1)?
+        assert maeum.memory.update_seed_full("/s", "s_0001", "Dark mode", "colors", .None, .None, .Some(["야간 테마".clone()].to_vec()), .Some(["s_0002".clone()].to_vec()))?
+        let r = maeum.memory.search("/s", "야간 테마", 5)?
+        assert r.len() == 1
+        assert r[0].links.len() == 1
+    }
+}

@@ -40,7 +40,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 - **학습 `maeum learn <path>...`** → 브리프의 `materials` → 응답의 `seeds` → 기억에 저장(완료 후 학습 브리프 삭제)
 - **배치 학습 `maeum learn --batch <dir> [--size N]`** — 디렉터리에서 아직 배우지 않은 자료를 `learn_max_files`/`learn_max_bytes` 안에서 골라 학습(`<state>/learn/ledger.jsonl`에 경로만 기록, 원문은 버림)
 - **기억(씨앗)** `<state>/memory/seeds/<id>.json`, 잊음 `<state>/memory/forgotten.jsonl`
-- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>` / `maeum seeds` — 한국어 조사·어미를 버리고 글자 2-그램 + 희소어 가중(IDF)으로 질문에 맞는 씨앗을 찾음 (흔한 말은 낮게, 드문 말은 높게; 동점은 importance·tone·hits 순)
+- **꺼내 보기 `maeum recall "<질의>" [--json]`** / `maeum recall --id <id>` / `maeum seeds` — 한국어 조사·어미를 버리고 글자 2-그램 + 희소어 가중(IDF)으로 질문에 맞는 씨앗을 찾음. 씨앗마다 **인출 단서(`cues`)** 를 함께 저장해 다른 표현으로도 찾히고, **연결(`links`)** 을 따라 2-hop 연상 확산으로 관련 씨앗도 불러옴 (동점은 importance·tone·hits 순)
 - **예측오차 환류:** 체크로 거부된 후보(`check_failed`/`check_timeout`/`metric_regressed`/`baseline_invalid`)는 `prediction_error` 사건으로 `events.jsonl`에 남아 다음 호흡이 느낀다 (`events.record`)
 - **주의 경쟁(작업기억의 무대):** 브리프의 `seeds`는 importance 상위(=늘 올라오는 씨앗)에 더해, `focus`·열린 질문·최근 사건에 걸리는 씨앗(최대 5개)을 `attention`으로 함께 올린다 — `maeum recall`과 같은 점수, hits는 올리지 않음
 - **受(정서·가치):** 씨앗마다 `tone`(0 neutral · 1 prefer=좋았던 것 · 2 caution=아팠던 것/경계) — 같은 importance면 tone이 큰 씨앗이 브리프에 먼저 오름
@@ -67,7 +67,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 개인 기억은 git에 남기지 않는다 — `.gitignore`에 `.maeum/`):
 
 ```
-~/Library/Mobile Documents/com~apple~CloudDocs/maeum/
+~/Library/Mobile Documents/com~apple~CloudDocs/기억/
   state/...            # ~/.maeum 미러 (work/ 제외) — 복구용 기억 백업
   src/...              # repo 작업트리 미러 (.git, 빌드 산출물 제외) — 뼈대 백업
   harness/AGENTS.md

@@ -143,7 +143,7 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   Sleep briefs include `calibration`: `overrated` = core seeds (importance 3) never recalled
   (hits 0) — lower unless clearly fundamental; `underrated` = note seeds (importance 1) that were
   recalled (hits > 0) — consider promoting. Other modes carry empty lists.
-- Seed JSON: `{"id","title","body","created_at","source","hits","importance","last_recalled_at"}`.
+- Seed JSON: `{"id","title","body","created_at","source","hits","importance","tone","last_recalled_at","cues","links"}`.
 
 ## Learning: `maeum learn <path>...`
 
@@ -178,10 +178,15 @@ and in its attention query, so failures become feelings (苦) that shape the nex
 - `maeum recall "<query>" [--limit N] [--json]` searches maeum's own seeds only. Query tokens are
   lowercased, punctuation-trimmed and stopword-filtered; multi-syllable Korean tokens also match by
   character bigrams (so `기준은`/`기준을` still match `기준`). Features are weighted by inverse
-  document frequency (rare terms matter more) with a title boost; ties break by importance, tone,
-  hits, id. Returns up to N (default `recall_default_limit` = 5) matches, bumps `hits` /
-  `last_recalled_at`, and `--json` prints the seeds as JSON for direct use by an agent.
-  Tip: ask with short content words (`"심사 기준"`) rather than long sentences, and try two or
+  document frequency (rare terms matter more); title and `cues` hits count double a body hit.
+  Ties break by importance, tone, hits, id. Returns up to N (default `recall_default_limit` = 5)
+  matches, bumps `hits` / `last_recalled_at`, and `--json` prints the seeds as JSON for direct use
+  by an agent.
+- Each seed may carry **`cues`** (3-5 short retrieval cues: synonyms, situations, example
+  questions — stored by the Thinker at learn/breathe/sleep) and **`links`** (up to 8 related seed
+  ids). Retrieval matches cues like titles and spreads activation over links: two hops, halving
+  the score each hop, with links treated as undirected.
+- Tip: ask with short content words (`"심사 기준"`) rather than long sentences, and try two or
   three paraphrases if the first search is thin.
 - `maeum recall --id s_0001` prints one seed and bumps it.
 - `maeum seeds [--json]` lists all seeds.

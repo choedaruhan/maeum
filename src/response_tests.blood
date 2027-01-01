@@ -210,3 +210,18 @@ test "seed tone parsing" {
     assert resp2.seed_ops[0].tone == .Some(1)
     assert maeum.response.parse_response(r#"{"cycle":1,"mode":"sleep","seed_ops":[{"op":"update","id":"s_0001","title":"T","body":"B","tone":9}]}"#, 1, .Sleep) == .Err(.BadSeedOp)
 }
+
+test "seed cues and links parse, update ops carry them too" {
+    let text = r#"{"cycle":5,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B","cues":["c1","c2"],"links":["s_0001"]}],"seed_ops":[{"op":"update","id":"s_0001","title":"T2","body":"B2","cues":["c3"],"links":["s_0002"]}]}"#
+    let r = maeum.response.parse_response(text, 5, .Sleep)
+    assert r.is_ok()
+    let resp = match r {
+        .Ok(v) => v,
+        .Err(_) => return,
+    }
+    assert resp.seeds[0].cues.len() == 2
+    assert resp.seeds[0].cues[1] == "c2"
+    assert resp.seeds[0].links[0] == "s_0001"
+    assert resp.seed_ops[0].cues == .Some(["c3".clone()].to_vec())
+    assert resp.seed_ops[0].links == .Some(["s_0002".clone()].to_vec())
+}
