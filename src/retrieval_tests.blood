@@ -180,3 +180,40 @@ test "results are ordered by descending score with coverage" {
         assert r.results[0].seed.id == "s_0001"
     }
 }
+
+test "linked seeds get additive spread without lowering direct seed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let no_links: Vec<maeum.model.Synapse> = Vec.new()
+        let s1 = maeum.memory.Seed {
+            id: "s_0001".clone(), title: "Alpha quasar".clone(), body: "alpha facts".clone(),
+            created_at: 0, source: "test".clone(), hits: 0, importance: 2, tone: 0,
+            last_recalled_at: .None, cues: Vec.new(), links: no_links.clone(),
+            schema_version: 2, recent_recalls: Vec.new(),
+        }
+        maeum.memory.write_seed("/s", s1)?
+        let s2 = maeum.memory.Seed {
+            id: "s_0002".clone(), title: "Other topic".clone(), body: "unrelated".clone(),
+            created_at: 0, source: "test".clone(), hits: 0, importance: 1, tone: 0,
+            last_recalled_at: .None, cues: Vec.new(), links: no_links.clone(),
+            schema_version: 2, recent_recalls: Vec.new(),
+        }
+        maeum.memory.write_seed("/s", s2)?
+        let before = maeum.retrieval.retrieve("/s", "alpha", 5, 10)?
+        let direct_before = before.results[0].score_bp
+        let links: Vec<maeum.model.Synapse> = [maeum.model.Synapse {
+            target_id: "s_0002".clone(), weight_bp: 5000, origin: "explicit".clone(), last_reinforced_at: 10,
+        }].to_vec()
+        let s1b = maeum.memory.Seed {
+            id: "s_0001".clone(), title: "Alpha quasar".clone(), body: "alpha facts".clone(),
+            created_at: 0, source: "test".clone(), hits: 0, importance: 2, tone: 0,
+            last_recalled_at: .None, cues: Vec.new(), links: links.clone(),
+            schema_version: 2, recent_recalls: Vec.new(),
+        }
+        maeum.memory.write_seed("/s", s1b)?
+        let after = maeum.retrieval.retrieve("/s", "alpha", 5, 10)?
+        assert after.results[0].score_bp >= direct_before
+        assert after.results.len() == 2
+        assert after.results[1].seed.id == "s_0002"
+        assert after.results[1].inferred
+    }
+}

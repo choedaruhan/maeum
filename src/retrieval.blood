@@ -364,15 +364,14 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
                             .None => {}
                         }
                     }
-                } else {
-                    inflow[u] = inflow[u] + act[u]
                 }
             }
             u += 1
         }
         i = 0
         while i < n {
-            act[i] = maeum.fixed.mul_bp(5500, a0[i]) + maeum.fixed.mul_bp(4500, inflow[i])
+            let boosted = a0[i] + maeum.fixed.mul_bp(2500, inflow[i])
+            act[i] = if boosted > 10000 { 10000 } else { boosted }
             i += 1
         }
         it += 1
