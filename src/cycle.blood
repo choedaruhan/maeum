@@ -371,7 +371,7 @@ pub fn build_brief(state: str, p: maeum.policy.Policy, r: CycleRecord, now_ns: u
         evi += 1
     }
     if q.len() > 0 {
-        let recalled = maeum.memory.search(state, q, 5)?
+        let recalled = maeum.retrieval.search(state, q, 5, now_ns)?
         for rs in recalled {
             let seen = false
             for bs in brief_seeds {

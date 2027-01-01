@@ -338,10 +338,11 @@ test "recall --json returns memories for a question" {
         assert maeum.cli.run(["maeum", "recall", "dark", "--json"].to_vec()) == 0
         let text = std.sys.Stdio.Capture.stdout_text()?
         let v = maeum.jsonutil.parse(text.trim()) ?? std.json.Value.Null
-        match v {
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "status")) ?? "") == "recollected"
+        match maeum.jsonutil.field(v, "results") {
             .List { items } => {
                 assert items.len() == 1
-                let f = items[0]
+                let f = maeum.jsonutil.field(items[0], "seed")
                 assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "title")) ?? "") == "Dark mode"
                 assert (maeum.jsonutil.as_str(maeum.jsonutil.field(f, "body")) ?? "") == "contrast tips"
             }

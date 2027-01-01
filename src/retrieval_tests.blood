@@ -1,0 +1,85 @@
+namespace maeum.retrieval
+
+test "fixed point helpers are deterministic and monotone" {
+    assert maeum.fixed.mul_bp(5000, 5000) == 2500
+    assert maeum.fixed.sat_bp(99999) == 10000
+    let a = maeum.fixed.idf_bp(100, 1)
+    let b = maeum.fixed.idf_bp(100, 50)
+    assert a > b
+    assert maeum.fixed.decay_bp(10000, 0, 45) == 10000
+    let d45 = maeum.fixed.decay_bp(10000, 45, 45)
+    assert d45 >= 4900 && d45 <= 5200
+    let d90 = maeum.fixed.decay_bp(10000, 90, 45)
+    assert d90 >= 2300 && d90 <= 2700
+    let s0 = maeum.fixed.sigmoid_bp(0)
+    let s1 = maeum.fixed.sigmoid_bp(10000)
+    assert s0 == 5000
+    assert s1 > s0 && s1 <= 10000
+    let recent = maeum.fixed.base_bp([1000u64, 2000].to_vec(), 2, 1000, 3000)
+    let empty: Vec<u64> = Vec.new()
+    let old = maeum.fixed.base_bp(empty, 0, 1000, 3000)
+    assert old == 0
+    assert recent > old
+}
+
+test "retrieval handles korean particles and stopword-only query" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "심사 기준은 보기 전에 못 박는다", "원고를 보기 전에 기준을 고정한다", "learn", 1)?
+        let r = maeum.retrieval.retrieve("/s", "심사 기준을 바꾸면?", 5, 100)?
+        assert r.status == .Recollected || r.status == .Familiar
+        assert r.results.len() >= 1
+        assert r.results[0].seed.id == "s_0001"
+        let miss = maeum.retrieval.retrieve("/s", "어떻게 무엇을 왜", 5, 100)?
+        assert miss.status == .Miss
+        assert miss.results.len() == 0
+    }
+}
+
+test "recognition thresholds distinguish recollected familiar and miss" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
+        let one = maeum.retrieval.retrieve("/s", "dark colors", 5, 100)?
+        assert one.status == .Recollected
+        assert one.results.len() == 1
+        let none = maeum.retrieval.retrieve("/s", "zzz", 5, 100)?
+        assert none.status == .Miss
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 2)?
+        let _ = maeum.memory.store("/s", "JWT review", "validate tokens", "learn", 3)?
+        let fam = maeum.retrieval.retrieve("/s", "dark colors", 5, 100)?
+        assert fam.status == .Familiar
+        assert fam.results.len() <= 7
+    }
+}
+
+test "recall only mutates on recollected and retrieve is read-only" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 1)?
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 2)?
+        let _ = maeum.retrieval.retrieve("/s", "dark colors", 5, 50)?
+        assert maeum.memory.load_all("/s")?[0].hits == 0
+        let r = maeum.retrieval.recall("/s", "dark colors", 5, 50)?
+        assert r.status == .Familiar
+        assert maeum.memory.load_all("/s")?[0].hits == 0
+        let _ = maeum.memory.store("/s", "Unique quasar", "quasar facts", "learn", 3)?
+        let ok = maeum.retrieval.recall("/s", "quasar", 5, 60)?
+        assert ok.status == .Recollected
+        let s3 = maeum.memory.load_all("/s")?[2]
+        assert s3.hits == 1
+        assert s3.recent_recalls.len() == 1
+        assert s3.recent_recalls[0] == 60
+    }
+}
+
+test "retrieval is deterministic and ignores corrupt files and dangling links" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let no_cues: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "Alpha", "beta", "learn", 2, 0, no_cues, ["s_9999".clone()].to_vec(), 1)?
+        std.sys.write_text("/s/memory/seeds/s_0002.json", "not json")?
+        let a = maeum.retrieval.retrieve("/s", "alpha", 5, 100)?
+        let b = maeum.retrieval.retrieve("/s", "alpha", 5, 100)?
+        assert a.results.len() == 1
+        assert b.results.len() == 1
+        assert a.results[0].score_bp == b.results[0].score_bp
+        assert a.results[0].seed.id == "s_0001"
+    }
+}

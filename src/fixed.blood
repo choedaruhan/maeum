@@ -1,0 +1,114 @@
+namespace maeum.fixed
+
+pub const BP: u64 = 10000
+pub const DAY_NS: u64 = 86_400_000_000_000
+
+pub fn mul_bp(a: u64, b: u64) -> u64 {
+    (a * b + 5000) / 10000
+}
+
+pub fn sat_bp(x: u64) -> u64 {
+    if x > BP { BP } else { x }
+}
+
+pub fn idf_bp(n: u64, df: u64) -> u64 {
+    if n == 0 { return 0 }
+    let x = (n * BP) / (df + 1)
+    if x > 60000 { 60000 } else { x }
+}
+
+pub fn decay_bp(weight_bp: u64, elapsed_days: u64, half_life_days: u64) -> u64 {
+    if weight_bp == 0 { return 0 }
+    if elapsed_days == 0 || half_life_days == 0 { return weight_bp }
+    let w = weight_bp
+    let full = elapsed_days / half_life_days
+    let q = if full > 20 { 20 } else { full }
+    let i: u64 = 0
+    while i < q {
+        w = w / 2
+        i += 1
+    }
+    let rem = elapsed_days % half_life_days
+    if rem == 0 || w == 0 { return w }
+    let step = (rem * 8) / half_life_days
+    let fac: u64 = if step == 0 { 10000 }
+        else if step == 1 { 9170 }
+        else if step == 2 { 8409 }
+        else if step == 3 { 7711 }
+        else if step == 4 { 7071 }
+        else if step == 5 { 6484 }
+        else if step == 6 { 5946 }
+        else { 5453 }
+    mul_bp(w, fac)
+}
+
+pub fn sigmoid_bp(x_bp: i64) -> u64 {
+    let vals: Vec<u64> = [
+        25u64, 41, 67, 109, 180, 293, 476, 759, 1192, 1824, 2689, 3775, 5000,
+        6225, 7311, 8176, 8808, 9241, 9524, 9707, 9820, 9891, 9933, 9959, 9975
+    ].to_vec()
+    let lo: i64 = -60000
+    let hi: i64 = 60000
+    if x_bp <= lo { return 25 }
+    if x_bp >= hi { return 9975 }
+    let off = (x_bp - lo) / 5000
+    let idx = off.to_u64()
+    if idx >= 24 { return 9975 }
+    let frac = ((x_bp - lo) - (off * 5000)).to_u64()
+    let a = vals[idx]
+    let b = vals[idx + 1]
+    a + ((b - a) * frac + 2500) / 5000
+}
+
+/// Natural log of x/10000 in basis points (approximate, integer only).
+pub fn ln_bp(x_bp: u64) -> i64 {
+    if x_bp == 0 { return -100000 }
+    let y = x_bp
+    let e: i64 = 0
+    while y >= 20000 {
+        y = y / 2
+        e += 1
+    }
+    while y < 10000 {
+        y = y * 2
+        e -= 1
+    }
+    let frac = ((y - 10000) * 8) / 10000
+    let table: Vec<u64> = [0u64, 1173, 2231, 3185, 4055, 4855, 5596, 6286, 6931].to_vec()
+    let li = table[frac]
+    e * 6931 + li.to_i64()
+}
+
+pub fn isqrt(n: u64) -> u64 {
+    if n == 0 { return 0 }
+    let g = n
+    let g2 = (g + 1) / 2
+    while g2 < g {
+        g = g2
+        g2 = (g + n / g) / 2
+    }
+    g
+}
+
+pub fn inv_sqrt_bp(age_days: u64) -> u64 {
+    let scaled = (age_days + 1) * 100
+    let s = isqrt(scaled)
+    let val = (100000 + s / 2) / s
+    if val > 10000 { 10000 } else { val }
+}
+
+pub fn base_bp(recent: [u64], hits: u64, created_at: u64, now_ns: u64) -> u64 {
+    let sum: u64 = 0
+    let m = recent.len()
+    for t in recent {
+        let age_days = if now_ns > t { (now_ns - t) / DAY_NS } else { 0 }
+        sum += inv_sqrt_bp(age_days)
+    }
+    if hits > m {
+        let old_age = if now_ns > created_at { (now_ns - created_at) / DAY_NS } else { 0 }
+        let term = inv_sqrt_bp(old_age)
+        sum += (hits - m) * term
+    }
+    if sum == 0 { return 0 }
+    sigmoid_bp(ln_bp(sum))
+}
