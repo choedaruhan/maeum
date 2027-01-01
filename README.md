@@ -67,7 +67,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 개인 기억은 git에 남기지 않는다 — `.gitignore`에 `.maeum/`):
 
 ```
-~/Library/Mobile Documents/com~apple~CloudDocs/기억/
+~/Library/Mobile Documents/com~apple~CloudDocs/버릇/
   state/...            # ~/.maeum 미러 (work/ 제외) — 복구용 기억 백업
   src/...              # repo 작업트리 미러 (.git, 빌드 산출물 제외) — 뼈대 백업
   harness/AGENTS.md

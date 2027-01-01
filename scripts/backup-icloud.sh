@@ -8,7 +8,7 @@
 set -eu
 STATE="${MAEUM_STATE:-$HOME/.maeum}"
 REPO="${MAEUM_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
-DEST="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/기억}"
+DEST="${MAEUM_BACKUP_DIR:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/버릇}"
 
 if [ ! -d "$STATE" ]; then
   echo "maeum backup: no state at $STATE" >&2
