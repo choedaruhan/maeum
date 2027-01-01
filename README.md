@@ -60,7 +60,7 @@ maeum은 Blood로 만든 실험적 CLI다. 대상 하네스(기본 `~/.config/op
 **하나의 평문 소스 폴더**로 iCloud Drive에 거울처럼 유지한다(스냅샷·압축 없음; 코드 이력은 git이 담당):
 
 ```
-~/Library/Mobile Documents/com~apple~CloudDocs/maeum-backup/
+~/Library/Mobile Documents/com~apple~CloudDocs/maeum/
   state/...            # ~/.maeum 미러 (rsync --delete, work/ 제외)
   harness/AGENTS.md
 ```
