@@ -233,6 +233,10 @@ priv fn top_link_indices_of(seed: maeum.memory.Seed, all: [maeum.memory.Seed], n
 
 pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = maeum.memory.load_all(state)?
+    retrieve_over(all, query, limit, now_ns)
+}
+
+pub fn retrieve_over(all: [maeum.memory.Seed], query: str, limit: u64, now_ns: u64) -> Retrieval {
     let n = all.len()
     let empty = Retrieval { status: .Miss, margin_bp: 0, results: Vec.new(), activations: Vec.new() }
     let features = query_feature_list(query)
@@ -472,6 +476,13 @@ fn add_field_score(idf: u64, feat_weight: u64, tf: u64, field_weight_bp: u64, r_
     base * feat_weight
 }
 
+priv fn has_link_to(links: [maeum.model.Synapse], id: str) -> bool {
+    for l in links {
+        if l.target_id == id { return true }
+    }
+    false
+}
+
 priv fn link_target(all: [maeum.memory.Seed], id: str) -> Option<u64> {
     let i: u64 = 0
     while i < all.len() {
@@ -570,8 +581,19 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
                 let other_tone = work[ib].tone
                 let avg = (work[ia].importance + other_imp) / 2
                 let target = work[ib].id.clone()
-                work[ia] = maeum.synapse.reinforce_pair(work[ia].clone(), target, now_ns, eta, other_imp, other_tone, avg)
-                dirty[ia] = true
+                if has_link_to(work[ia].links, target) {
+                    work[ia] = maeum.synapse.reinforce_pair(work[ia].clone(), target, now_ns, eta, other_imp, other_tone, avg)
+                    dirty[ia] = true
+                } else {
+                    let trial = maeum.synapse.reinforce_pair(work[ia].clone(), target.clone(), now_ns, eta, other_imp, other_tone, avg)
+                    let w0: u64 = 0
+                    for l in trial.links {
+                        if l.target_id == target && l.origin == "learned" { w0 = l.weight_bp }
+                    }
+                    if w0 > 0 {
+                        maeum.memory.stage_link_candidate(state, work[ia].id.clone(), target.clone(), w0, now_ns)?
+                    }
+                }
             }
             b += 1
         }

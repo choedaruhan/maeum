@@ -174,12 +174,16 @@ function injectPointers(sid, rawText) {
     if (!out) return;
     const parsed = JSON.parse(out);
     const pointers = Array.isArray(parsed?.pointers) ? parsed.pointers : [];
-    if (!pointers.length) {
+    const probation = Array.isArray(parsed?.probation_hints) ? parsed.probation_hints : [];
+    if (!pointers.length && !probation.length) {
       pointerNotes.delete(sid);
       lastPointer = null;
       return;
     }
-    const lines = pointers.map((p) => `- [${p.id}] ${p.title} — ${p.cue}`);
+    const lines = [
+      ...pointers.map((p) => `- [${p.id}] ${p.title} — ${p.cue}`),
+      ...probation.map((p) => `- [${p.id}] ${p.title} — ${p.cue} (new, unverified)`),
+    ];
     const note = {
       at: Date.now(),
       text: [

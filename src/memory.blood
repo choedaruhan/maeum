@@ -51,6 +51,46 @@ priv struct ForgottenLine {
     reason: str,
 }
 
+pub fn next_seed_id(state: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let max: u64 = 0
+    let sdir = seeds_dir(state)
+    if std.sys.Fs.exists(sdir) catch { _ => false } {
+        let entries = std.sys.Fs.list(sdir)?
+        for e in entries {
+            if e.name.ends_with(".json") {
+                let n = id_num(e.name[0..e.name.len() - 5])
+                if n > max { max = n }
+            }
+        }
+    }
+    let fg = max_forgotten_id(state)
+    let base = if fg > max { fg } else { max }
+    format_id(base + 1)
+}
+
+pub fn stage_link_candidate(state: str, source_id: str, target_id: str, weight_bp: u64, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !valid_seed_id(source_id) || !valid_seed_id(target_id) || source_id == target_id { return }
+    let dir = std.path.join(state, "memory/staging")
+    std.sys.Fs.make_dir_all(dir.clone())?
+    let path = std.path.join(dir, "links.jsonl")
+    let cur = read_opt(path) ?? ""
+    for line in cur.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let pv = maeum.jsonutil.parse(t)
+        if pv is .Some(v) {
+            let s = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "source_id")) ?? ""
+            let d = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "target_id")) ?? ""
+            if s == source_id && d == target_id { return }
+        }
+    }
+    let out = cur.clone()
+    let lc = maeum.model.LinkCandidate { ts: now_ns, source_id: source_id.clone(), target_id: target_id.clone(), weight_bp }
+    out.push(std.json.encode<maeum.model.LinkCandidate>(lc))
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
 pub fn format_id(n: u64) -> str {
     let digits = std.text.show(n)
     let out = "s_"
@@ -294,20 +334,7 @@ pub fn store_full(state: str, title: str, body: str, source: str, importance: u6
 }
 
 pub fn store_full_ext(state: str, title: str, body: str, source: str, importance: u64, tone: u64, cues: [str], links: [str], now_ns: u64) -> Seed needs { std.sys.Fs } fails { std.sys.IoError } {
-    let max: u64 = 0
-    let sdir = seeds_dir(state)
-    if std.sys.Fs.exists(sdir) catch { _ => false } {
-        let entries = std.sys.Fs.list(sdir)?
-        for e in entries {
-            if e.name.ends_with(".json") {
-                let n = id_num(e.name[0..e.name.len() - 5])
-                if n > max { max = n }
-            }
-        }
-    }
-    let fg = max_forgotten_id(state)
-    let base = if fg > max { fg } else { max }
-    let id = format_id(base + 1)
+    let id = next_seed_id(state)?
     let clean_cues: Vec<str> = Vec.new()
     for c in cues {
         let t = c.trim()

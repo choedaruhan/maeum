@@ -299,7 +299,7 @@ test "learn stores seeds, journals, and deletes the brief" {
         }
         let resp = r#"{"cycle":1,"mode":"learn","journal":[{"op":"open","kind":"lesson","text":"L","evidence":[]}],"seeds":[{"title":"Title","body":"Body"}],"candidates":[]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            let o = maeum.cycle.learn_with_focus_direct("/s", p, Vec.new(), .None, true)?
             assert o == .Learned { stored: 1, forgotten: 0 }
         }
         let seeds = maeum.memory.load_all("/s")?
@@ -401,7 +401,7 @@ test "learn forgets excess while protecting the new batch" {
         }
         let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"new","body":"b"}],"candidates":[]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.learn("/s", p, Vec.new())?
+            let o = maeum.cycle.learn_with_focus_direct("/s", p, Vec.new(), .None, true)?
             assert o == .Learned { stored: 1, forgotten: 1 }
         }
         let all = maeum.memory.load_all("/s")?
@@ -415,7 +415,7 @@ test "breathe stores response seeds" {
         let p = maeum.policy.default_policy("/h")
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"T","body":"B"}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.breathe("/s", p, .None)?
+            let o = maeum.cycle.breathe_with_direct("/s", p, .None, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         let all = maeum.memory.load_all("/s")?
@@ -433,7 +433,7 @@ test "sleep stores response seeds" {
         }
         let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"S","body":"B"}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.sleep("/s", p)?
+            let o = maeum.cycle.sleep_with_direct("/s", p, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         let all = maeum.memory.load_all("/s")?
@@ -518,7 +518,7 @@ test "sleep applies seed ops and forgets with reason" {
         }
         let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"three","body":"b3"}],"seed_ops":[{"op":"update","id":"s_0001","title":"one merged","body":"merged body"},{"op":"forget","id":"s_0002","reason":"dup"}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.sleep("/s", p)?
+            let o = maeum.cycle.sleep_with_direct("/s", p, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         let all = maeum.memory.load_all("/s")?
@@ -595,7 +595,7 @@ test "breathe stores seed importance from response" {
         let p = maeum.policy.default_policy("/h")
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"core","body":"x","importance":3},{"title":"note","body":"y","importance":1}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.breathe("/s", p, .None)?
+            let o = maeum.cycle.breathe_with_direct("/s", p, .None, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         let all = maeum.memory.load_all("/s")?
@@ -686,7 +686,7 @@ test "breathe stores seed tone and sleep op updates tone" {
         let p = maeum.policy.default_policy("/h")
         let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"careful","body":"this hurt","importance":2,"tone":2}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.breathe("/s", p, .None)?
+            let o = maeum.cycle.breathe_with_direct("/s", p, .None, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         assert maeum.memory.load_all("/s")?[0].tone == 2
@@ -873,7 +873,7 @@ test "sleep applies seed_ops before storing seeds and excess forgetting" {
         }
         let resp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"three","body":"b3"}],"seed_ops":[{"op":"update","id":"s_0001","title":"one promoted","body":"b1","importance":3}]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
-            let o = maeum.cycle.sleep("/s", p)?
+            let o = maeum.cycle.sleep_with_direct("/s", p, true)?
             assert o == .Done { applied: 0, rejected: 0 }
         }
         let all = maeum.memory.load_all("/s")?

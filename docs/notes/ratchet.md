@@ -33,4 +33,17 @@ maeum verify ~/.maeum/eval/baseline.json ~/.maeum/eval/candidate.json
   miss 기대 문항은 miss면 10000 아니면 0.
 - `verify` 통과 조건: improved≥1 AND regressed=0 AND new_failures=0 AND false_positives_candidate≤base.
 - 실패 사유: `regressed_items` / `new_failures` / `false_positive_increase` / `no_improvement`.
-- `sealed_eval`·부트스트랩·staging 기억 래칫은 다음 단계.
+
+## 기억 래칫 0번 구현 (2027-01-02)
+- 신규 씨앗(`breathe`·`sleep`·`learn`)은 기본으로 `memory/staging/seeds/cand_###.json`에
+  `_ratchet` 메타와 함께 저장; `--direct`만 active `memory/seeds/` 직행.
+- learned 시냅스 신규 후보는 `memory/staging/links.jsonl`에 대기하고 `staging check`에서
+  같은 leave-one-in 간섭 검사를 통과한 것만 active에 반영.
+- `maeum staging check`가 eval 30문항(통과/top3 기대 문항 + miss 문항)을 active-only와
+  후보 overlay로 비교해 중복(어휘 Jaccard ≥0.65)·순위 하락·재인 상태 강등·miss 오탐을 0건으로
+  강제. 통과는 `probation`(14일 또는 노출 5회), 실패는 `logs/rejected.jsonl`.
+- probe 이벤트 `exposed`/`opened`/`ok`/`bad`는 `memory/staging/probation_events.jsonl`.
+  `opened>=1 & ok>=1`(또는 `opened>=2 & bad=0`)이면 재검사 후 active 승격, `bad>=1`·만료·
+  미사용(노출 5회, 열람 0)은 증발.
+- `maeum sleep`이 유지보수 말미에 `staging check --promote-ready`를 호출.
+- `sealed_eval`·부트스트랩·조건부/관계형(requires 등)은 다음 단계.

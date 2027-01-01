@@ -491,6 +491,10 @@ priv fn apply_journal_ops(state: str, seq: u64, ops: Vec<maeum.response.JournalO
 }
 
 pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) -> Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, maeum.thinker.Thinker } fails { std.sys.IoError } {
+    breathe_with_direct(state, p, extra_events, false)?
+}
+
+pub fn breathe_with_direct(state: str, p: maeum.policy.Policy, extra_events: Option<str>, direct: bool) -> Outcome needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, maeum.thinker.Thinker } fails { std.sys.IoError } {
     let now = std.sys.Clock.now()
     let records = load_records(state)?
     let pending: Option<CycleRecord> = .None
@@ -565,7 +569,7 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
             return .Failed { message: msg }
         }
     }
-    let _sf = store_response_seeds(state, p, seeds, "breathe", now)?
+    let _sf = store_response_seeds(state, p, seeds, "breathe", now, direct)?
     for c in cands {
         if maeum.candidates.valid_id(c.id) {
             maeum.candidates.quarantine(state, rec.seq, c, p)?
@@ -662,6 +666,14 @@ priv fn snapshot_sleep(state: str, seq: u64) -> () needs { std.sys.Fs } fails { 
         let bytes = std.sys.Fs.read(fg)?
         std.sys.Fs.write(std.path.join(mem, "forgotten.jsonl"), bytes)?
     }
+    let stg = std.path.join(state, "memory/staging")
+    if std.sys.Fs.exists(stg) catch { _ => false } {
+        maeum.verify.copy_dir_tree(stg, std.path.join(mem, "staging"))?
+    }
+    let logs = std.path.join(state, "memory/logs")
+    if std.sys.Fs.exists(logs) catch { _ => false } {
+        maeum.verify.copy_dir_tree(logs, std.path.join(mem, "logs"))?
+    }
     // retain the 7 highest numeric seq snapshots
     let seqs: Vec<u64> = Vec.new()
     let entries = std.sys.Fs.list(root)?
@@ -698,6 +710,10 @@ priv fn snapshot_sleep(state: str, seq: u64) -> () needs { std.sys.Fs } fails { 
 }
 
 pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
+    sleep_with_direct(state, p, false)?
+}
+
+pub fn sleep_with_direct(state: str, p: maeum.policy.Policy, direct: bool) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
     let now = std.sys.Clock.now()
     let records = load_records(state)?
     let pending: Option<CycleRecord> = .None
@@ -807,7 +823,8 @@ pub fn sleep(state: str, p: maeum.policy.Policy) -> Outcome needs { std.sys.Fs, 
             }
         }
     }
-    let _sf = store_response_seeds(state, p, seeds, "sleep", now)?
+    let _sf = store_response_seeds(state, p, seeds, "sleep", now, direct)?
+    let _stg = maeum.staging.check_all(state, true, now)?
     let r = rec
     r.status = .Done
     r.updated_at = std.sys.Clock.now()
@@ -862,7 +879,12 @@ priv fn validate_seeds(seeds: Vec<maeum.model.SeedDraft>, p: maeum.policy.Policy
     .None
 }
 
-priv fn store_response_seeds(state: str, p: maeum.policy.Policy, seeds: Vec<maeum.model.SeedDraft>, source: str, now: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn store_response_seeds(state: str, p: maeum.policy.Policy, seeds: Vec<maeum.model.SeedDraft>, source: str, now: u64, direct: bool) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !direct {
+        let staged = maeum.staging.stage_many(state, seeds, source, now)?
+        let _ = staged
+        return 0
+    }
     let created = maeum.memory.store_many(state, seeds, source, now)?
     let protect: Vec<str> = Vec.new()
     for c in created {
@@ -884,6 +906,10 @@ pub fn learn(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Mate
 }
 
 pub fn learn_with_focus(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Material>, focus: Option<str>) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
+    learn_with_focus_direct(state, p, materials, focus, false)?
+}
+
+pub fn learn_with_focus_direct(state: str, p: maeum.policy.Policy, materials: Vec<maeum.learn.Material>, focus: Option<str>, direct: bool) -> Outcome needs { std.sys.Fs, std.sys.Clock, maeum.thinker.Thinker } fails { std.sys.IoError } {
     let now = std.sys.Clock.now()
     let records = load_records(state)?
     let pending: Option<CycleRecord> = .None
@@ -957,7 +983,7 @@ pub fn learn_with_focus(state: str, p: maeum.policy.Policy, materials: Vec<maeum
         }
     }
     let stored = seeds.len()
-    let forgotten = store_response_seeds(state, p, seeds, "learn", now)?
+    let forgotten = store_response_seeds(state, p, seeds, "learn", now, direct)?
     // Remember only the paths we studied (never the source content).
     let bjv = maeum.jsonutil.parse(bjson)
     if bjv is .Some(bv) {

@@ -1,0 +1,806 @@
+namespace maeum.staging
+
+pub const PROBATION_DAYS: u64 = 14
+pub const EXPOSURE_LIMIT: u64 = 5
+pub const DUPLICATE_JACCARD_BP: u64 = 6500
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct RatchetMeta {
+    pub state: str,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub exposed: u64,
+    pub opened: u64,
+    pub positive: u64,
+    pub negative: u64,
+    pub last_checked_at: u64,
+    pub source: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct StagedSeed {
+    pub id: str,
+    pub title: str,
+    pub body: str,
+    pub created_at: u64,
+    pub source: str,
+    pub hits: u64,
+    pub importance: u64,
+    pub tone: u64,
+    pub last_recalled_at: Option<u64>,
+    pub cues: Vec<str>,
+    pub links: Vec<maeum.model.Synapse>,
+    pub schema_version: u64,
+    pub recent_recalls: Vec<u64>,
+    @std.Json(rename: "_ratchet")
+    pub ratchet: RatchetMeta,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct CheckResult {
+    pub id: str,
+    pub passed: bool,
+    pub reason: str,
+    pub detail: str,
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct StagingSummary {
+    pub checked: u64,
+    pub passed: u64,
+    pub rejected: u64,
+    pub promoted: u64,
+    pub evicted: u64,
+    pub links_applied: u64,
+    pub links_rejected: u64,
+}
+
+@derive(std.Json)
+pub struct RejectedLine {
+    pub ts: u64,
+    pub kind: str,
+    pub id: str,
+    pub title: str,
+    pub verdict: str,
+    pub reason: str,
+    pub detail: str,
+}
+
+@derive(std.Json)
+pub struct ProbationEvent {
+    pub ts: u64,
+    pub ev: str,
+    pub id: str,
+}
+
+@derive(std.Eq, std.Show)
+pub struct EventCounts {
+    pub exposed: u64,
+    pub opened: u64,
+    pub positive: u64,
+    pub negative: u64,
+}
+
+pub fn staging_dir(state: str) -> str {
+    std.path.join(state, "memory/staging")
+}
+
+pub fn staged_seeds_dir(state: str) -> str {
+    std.path.join(state, "memory/staging/seeds")
+}
+
+pub fn links_path(state: str) -> str {
+    std.path.join(state, "memory/staging/links.jsonl")
+}
+
+pub fn events_path(state: str) -> str {
+    std.path.join(state, "memory/staging/probation_events.jsonl")
+}
+
+pub fn rejected_path(state: str) -> str {
+    std.path.join(state, "memory/logs/rejected.jsonl")
+}
+
+pub fn is_cand_id(id: str) -> bool {
+    if !id.starts_with("cand_") || id.len() <= 5 { return false }
+    let i: u64 = 5
+    while i < id.len() {
+        let b = id.byte(i)
+        if b < '0' || b > '9' { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn cand_num(id: str) -> u64 {
+    if !is_cand_id(id) { return 0 }
+    let num: Option<u64> = try std.num.parse_u64(id[5..id.len()])
+    num ?? 0
+}
+
+pub fn format_cand_id(n: u64) -> str {
+    let digits = std.text.show(n)
+    let out = "cand_"
+    let pad = if digits.len() >= 3 { 0 } else { 3 - digits.len() }
+    let i: u64 = 0
+    while i < pad {
+        out.push("0")
+        i += 1
+    }
+    out.push(digits)
+    out
+}
+
+priv fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let bytes = std.sys.Fs.read(path) catch { _ => return .None }
+    let parsed: Option<str> = try std.bytes.to_str(bytes)
+    parsed
+}
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs } {
+    read_opt(path) ?? "".clone()
+}
+
+priv fn append_jsonl(path: str, line: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = std.path.parent(path) catch { _ => "" }
+    if parent.len() > 0 { std.sys.Fs.make_dir_all(parent)? }
+    let cur = read_text(path)
+    let out = cur.clone()
+    out.push(line)
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+pub fn max_existing_cand_num(state: str) -> u64 needs { std.sys.Fs } {
+    let max: u64 = 0
+    let dir = staged_seeds_dir(state)
+    if std.sys.Fs.exists(dir) catch { _ => false } {
+        let entries = std.sys.Fs.list(dir) catch { _ => Vec.new() }
+        for e in entries {
+            if e.kind is .File && e.name.ends_with(".json") {
+                let n = cand_num(e.name[0..e.name.len() - 5])
+                if n > max { max = n }
+            }
+        }
+    }
+    let rtext = read_text(rejected_path(state))
+    for line in rtext.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let pv = maeum.jsonutil.parse(t)
+        if pv is .Some(v) {
+            let id = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id")) ?? ""
+            let n = cand_num(id)
+            if n > max { max = n }
+        }
+    }
+    max
+}
+
+pub fn load_staged(state: str) -> Vec<StagedSeed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<StagedSeed> = Vec.new()
+    let dir = staged_seeds_dir(state)
+    if !(std.sys.Fs.exists(dir) catch { _ => false }) { return out }
+    let entries = std.sys.Fs.list(dir)?
+    for e in entries {
+        if e.kind is .File && e.name.ends_with(".json") {
+            let text = read_opt(std.path.join(dir, e.name))
+            if text is .None { continue }
+            let dec: Result<StagedSeed, std.json.Bad> = try std.json.decode<StagedSeed>(text ?? "")
+            match dec {
+                .Ok(s) => out.push(s),
+                .Err(_) => {}
+            }
+        }
+    }
+    out.sort_by { (a: StagedSeed, b: StagedSeed) -> std.Ordering => a.id.cmp(b.id) }
+    out
+}
+
+pub fn load_staged_one(state: str, id: str) -> Option<StagedSeed> needs { std.sys.Fs } {
+    if !is_cand_id(id) { return .None }
+    let text = read_opt(std.path.join(staged_seeds_dir(state), "${id}.json"))
+    if text is .None { return .None }
+    let dec: Result<StagedSeed, std.json.Bad> = try std.json.decode<StagedSeed>(text ?? "")
+    match dec {
+        .Ok(s) => .Some(s),
+        .Err(_) => .None,
+    }
+}
+
+pub fn write_staged(state: str, s: StagedSeed) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_cand_id(s.id) { return }
+    let dir = staged_seeds_dir(state)
+    std.sys.Fs.make_dir_all(dir)?
+    let text = std.json.encode<StagedSeed>(s)
+    text.push("\n")
+    std.sys.Fs.write_atomic(std.path.join(dir, "${s.id}.json"), std.bytes.of_str(text))?
+}
+
+pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u64) -> StagedSeed needs { std.sys.Fs } fails { std.sys.IoError } {
+    let id = format_cand_id(max_existing_cand_num(state) + 1)
+    let clean_cues: Vec<str> = Vec.new()
+    for c in d.cues {
+        let t = c.trim()
+        if t.len() > 0 { clean_cues.push(maeum.memory.truncate_utf8(t, 120)) }
+    }
+    let clean_links: Vec<maeum.model.Synapse> = Vec.new()
+    for l in d.links {
+        if l != id && maeum.memory.valid_seed_id(l) && !has_link_to(clean_links, l) && clean_links.len() < maeum.model.LINK_MAX {
+            clean_links.push(maeum.model.Synapse {
+                target_id: l.clone(),
+                weight_bp: maeum.model.EXPLICIT_LINK_DEFAULT_BP,
+                origin: "explicit".clone(),
+                last_reinforced_at: now_ns,
+            })
+        }
+    }
+    let s = StagedSeed {
+        id: id.clone(),
+        title: d.title.clone(),
+        body: d.body.clone(),
+        created_at: now_ns,
+        source: source.clone(),
+        hits: 0,
+        importance: d.importance,
+        tone: d.tone,
+        last_recalled_at: .None,
+        cues: clean_cues,
+        links: clean_links,
+        schema_version: maeum.model.SEED_SCHEMA_VERSION,
+        recent_recalls: Vec.new(),
+        ratchet: RatchetMeta {
+            state: "staged".clone(),
+            created_at: now_ns,
+            expires_at: 0,
+            exposed: 0,
+            opened: 0,
+            positive: 0,
+            negative: 0,
+            last_checked_at: 0,
+            source: source.clone(),
+        },
+    }
+    write_staged(state, s)?
+    maeum.memory.append_history(state, "seed_staged", [id.clone()].to_vec(), .None, source.clone(), now_ns)?
+    s
+}
+
+pub fn stage_many(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, now_ns: u64) -> Vec<StagedSeed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<StagedSeed> = Vec.new()
+    for d in drafts {
+        out.push(stage_draft(state, d, source, now_ns)?)
+    }
+    out
+}
+
+priv fn has_link_to(links: [maeum.model.Synapse], id: str) -> bool {
+    for l in links {
+        if l.target_id == id { return true }
+    }
+    false
+}
+
+priv fn with_links(s: maeum.memory.Seed, links: Vec<maeum.model.Synapse>) -> maeum.memory.Seed {
+    maeum.memory.Seed {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        body: s.body.clone(),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: s.hits,
+        importance: s.importance,
+        tone: s.tone,
+        last_recalled_at: s.last_recalled_at,
+        cues: s.cues.clone(),
+        links: links.clone(),
+        schema_version: s.schema_version,
+        recent_recalls: s.recent_recalls.clone(),
+    }
+}
+
+priv fn seed_of(s: StagedSeed, id: str) -> maeum.memory.Seed {
+    maeum.memory.Seed {
+        id: id.clone(),
+        title: s.title.clone(),
+        body: s.body.clone(),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: 0,
+        importance: s.importance,
+        tone: s.tone,
+        last_recalled_at: .None,
+        cues: s.cues.clone(),
+        links: s.links.clone(),
+        schema_version: maeum.model.SEED_SCHEMA_VERSION,
+        recent_recalls: Vec.new(),
+    }
+}
+
+pub fn record_event(state: str, id: str, ev: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let norm = if ev == "open" { "opened" } else { ev.clone() }
+    if norm != "exposed" && norm != "opened" && norm != "ok" && norm != "bad" { return }
+    let line = ProbationEvent { ts: now_ns, ev: norm.clone(), id: id.clone() }
+    append_jsonl(events_path(state), std.json.encode<ProbationEvent>(line))?
+}
+
+pub fn counts_for(state: str, id: str) -> EventCounts needs { std.sys.Fs } {
+    let out = EventCounts { exposed: 0, opened: 0, positive: 0, negative: 0 }
+    let text = read_text(events_path(state))
+    for line in text.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let pv = maeum.jsonutil.parse(t)
+        if pv is .Some(v) {
+            let eid = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id")) ?? ""
+            if eid != id { continue }
+            let ev = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "ev")) ?? ""
+            if ev == "exposed" { out.exposed += 1 }
+            else if ev == "opened" { out.opened += 1 }
+            else if ev == "ok" { out.positive += 1 }
+            else if ev == "bad" { out.negative += 1 }
+        }
+    }
+    out
+}
+
+pub fn log_rejected(state: str, kind: str, id: str, title: str, verdict: str, reason: str, detail: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = RejectedLine {
+        ts: now_ns,
+        kind: kind.clone(),
+        id: id.clone(),
+        title: title.clone(),
+        verdict: verdict.clone(),
+        reason: reason.clone(),
+        detail: detail.clone(),
+    }
+    append_jsonl(rejected_path(state), std.json.encode<RejectedLine>(line))?
+}
+
+priv fn tokenize(s: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let low = std.text.ascii_lower_str(s)
+    for w in low.split(" ") {
+        let t = w.trim()
+        if t.len() > 0 && !out.contains(t) { out.push(t.clone()) }
+    }
+    out
+}
+
+priv fn seed_tokens(s: maeum.memory.Seed) -> Vec<str> {
+    let joined = s.title.clone()
+    joined.push(" ")
+    joined.push(std.text.join(s.cues, " "))
+    joined.push(" ")
+    joined.push(s.body.clone())
+    tokenize(joined)
+}
+
+priv fn slice_has(xs: [str], x: str) -> bool {
+    for y in xs {
+        if y == x { return true }
+    }
+    false
+}
+
+priv fn jaccard_bp(a: [str], b: [str]) -> u64 {
+    if a.len() == 0 || b.len() == 0 { return 0 }
+    let common: u64 = 0
+    for x in a {
+        if slice_has(b, x) { common += 1 }
+    }
+    let union = a.len() + b.len() - common
+    if union == 0 { return 0 }
+    (common * 10000) / union
+}
+
+priv fn duplicate_of(state: str, s: StagedSeed) -> Option<str> needs { std.sys.Fs } {
+    let all = maeum.memory.load_all(state) catch { _ => Vec.new() }
+    let fake = seed_of(s, "s_999999".clone())
+    let ct = seed_tokens(fake)
+    for a in all {
+        let at = seed_tokens(a)
+        if jaccard_bp(ct, at) >= DUPLICATE_JACCARD_BP { return .Some(a.id.clone()) }
+    }
+    .None
+}
+
+priv fn rank_of(top: [str], id: str) -> u64 {
+    let i: u64 = 0
+    while i < top.len() {
+        if top[i] == id { return i + 1 }
+        i += 1
+    }
+    0
+}
+
+priv fn top_ids(r: maeum.retrieval.Retrieval) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for it in r.results {
+        out.push(it.seed.id.clone())
+    }
+    out
+}
+
+priv fn case_ok(c: maeum.evalrun.EvalCase, status: str, top: [str]) -> bool {
+    let top3: Vec<str> = Vec.new()
+    let n3 = if top.len() < 3 { top.len() } else { 3 }
+    let k: u64 = 0
+    while k < n3 {
+        top3.push(top[k].clone())
+        k += 1
+    }
+    if status != c.expected_status { return false }
+    for id in c.must_include_top3 {
+        if !slice_has(top3, id) { return false }
+    }
+    for id in c.must_include_top5 {
+        if !slice_has(top, id) { return false }
+    }
+    for id in c.must_not_top3 {
+        if slice_has(top3, id) { return false }
+    }
+    true
+}
+
+priv fn expected_in_top3(c: maeum.evalrun.EvalCase, top: [str]) -> bool {
+    let n3 = if top.len() < 3 { top.len() } else { 3 }
+    let k: u64 = 0
+    while k < n3 {
+        let id = top[k]
+        for want in c.must_include_top3 {
+            if want == id { return true }
+        }
+        for want in c.must_include_top5 {
+            if want == id { return true }
+        }
+        k += 1
+    }
+    false
+}
+
+priv fn rejected_result(id: str, reason: str, detail: str) -> CheckResult {
+    CheckResult { id: id.clone(), passed: false, reason: reason.clone(), detail: detail.clone() }
+}
+
+priv fn passed_result(id: str) -> CheckResult {
+    CheckResult { id: id.clone(), passed: true, reason: "".clone(), detail: "".clone() }
+}
+
+priv fn check_retrieval_diff(state: str, cand_id: str, cand_all: [maeum.memory.Seed], now_ns: u64) -> CheckResult needs { std.sys.Fs } {
+    let text = read_text(std.path.join(state, "evals/retrieval.json"))
+    if text.len() == 0 { return passed_result(cand_id) }
+    let cases = maeum.evalrun.parse_cases(text)
+    if cases.len() == 0 { return passed_result(cand_id) }
+    let active = maeum.memory.load_all(state) catch { _ => Vec.new() }
+    for c in cases {
+        let when = now_ns + c.shift_days * maeum.fixed.DAY_NS
+        let base = maeum.retrieval.retrieve_over(active, c.query, 5, when)
+        let cand = maeum.retrieval.retrieve_over(cand_all, c.query, 5, when)
+        let bstatus = maeum.retrieval.status_str(base.status)
+        let cstatus = maeum.retrieval.status_str(cand.status)
+        let btop = top_ids(base)
+        let ctop = top_ids(cand)
+        let qpass = case_ok(c, bstatus, btop) || expected_in_top3(c, btop)
+        if qpass {
+            for id in c.must_include_top3 {
+                let old = rank_of(btop, id)
+                let newr = rank_of(ctop, id)
+                if old > 0 && (newr == 0 || newr > old) {
+                    let shown = if newr == 0 { 6 } else { newr }
+                    return rejected_result(cand_id, "interference_rank_drop", "${c.id}: ${id} rank ${old}->${shown}")
+                }
+            }
+            for id in c.must_include_top5 {
+                let old = rank_of(btop, id)
+                let newr = rank_of(ctop, id)
+                if old > 0 && (newr == 0 || newr > old) {
+                    let shown = if newr == 0 { 6 } else { newr }
+                    return rejected_result(cand_id, "interference_rank_drop", "${c.id}: ${id} rank ${old}->${shown}")
+                }
+            }
+            if bstatus == "recollected" && cstatus != "recollected" {
+                return rejected_result(cand_id, "interference_status_drop", "${c.id}: recollected->${cstatus}")
+            }
+        }
+        if c.expected_status == "miss" && bstatus == "miss" && cstatus != "miss" {
+            return rejected_result(cand_id, "interference_false_positive", "${c.id}: miss->${cstatus}")
+        }
+    }
+    passed_result(cand_id)
+}
+
+pub fn check_seed_against(state: str, s: StagedSeed, now_ns: u64) -> CheckResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    match duplicate_of(state, s) {
+        .Some(existing) => return rejected_result(s.id.clone(), "duplicate_candidate", existing.clone()),
+        .None => {}
+    }
+    let next_id = maeum.memory.next_seed_id(state)?
+    let extra = seed_of(s, next_id)
+    let active = maeum.memory.load_all(state)?
+    let all: Vec<maeum.memory.Seed> = Vec.new()
+    for a in active { all.push(a.clone()) }
+    all.push(extra)
+    check_retrieval_diff(state, s.id, all, now_ns)
+}
+
+pub fn check_link_against(state: str, lc: maeum.model.LinkCandidate, now_ns: u64) -> CheckResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    let active = maeum.memory.load_all(state)?
+    let lid = "${lc.source_id}->${lc.target_id}"
+    let has_target = false
+    for a in active {
+        if a.id == lc.target_id { has_target = true }
+    }
+    if !has_target { return rejected_result(lid, "link_target_missing", "".clone()) }
+    let all: Vec<maeum.memory.Seed> = Vec.new()
+    let found = false
+    for a in active {
+        if a.id == lc.source_id && !found {
+            let links: Vec<maeum.model.Synapse> = Vec.new()
+            for l in a.links { links.push(l.clone()) }
+            links.push(maeum.model.Synapse {
+                target_id: lc.target_id.clone(),
+                weight_bp: lc.weight_bp,
+                origin: "learned".clone(),
+                last_reinforced_at: lc.ts,
+            })
+            all.push(with_links(a, links))
+        } else {
+            all.push(a.clone())
+        }
+    }
+    if !found && all.len() == 0 { return rejected_result(lid, "link_source_missing", "".clone()) }
+    // verify source actually existed
+    let src_exists = false
+    let active2 = maeum.memory.load_all(state)?
+    for a in active2 {
+        if a.id == lc.source_id { src_exists = true }
+    }
+    if !src_exists { return rejected_result(lid, "link_source_missing", "".clone()) }
+    check_retrieval_diff(state, lid, all, now_ns)
+}
+
+priv fn apply_link(state: str, lc: maeum.model.LinkCandidate, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = maeum.memory.load_all(state)?
+    for s in all {
+        if s.id == lc.source_id {
+            if has_link_to(s.links, lc.target_id) { return false }
+            let links: Vec<maeum.model.Synapse> = Vec.new()
+            for l in s.links { links.push(l.clone()) }
+            if links.len() >= maeum.model.LINK_MAX { return false }
+            links.push(maeum.model.Synapse {
+                target_id: lc.target_id.clone(),
+                weight_bp: lc.weight_bp,
+                origin: "learned".clone(),
+                last_reinforced_at: lc.ts,
+            })
+            maeum.memory.write_seed(state, with_links(s, links))?
+            maeum.memory.append_history(state, "link_applied", [lc.source_id.clone(), lc.target_id.clone()].to_vec(), .None, "staging".clone(), now_ns)?
+            return true
+        }
+    }
+    false
+}
+
+pub fn promote_candidate(state: str, s: StagedSeed, now_ns: u64) -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let new_id = maeum.memory.next_seed_id(state)?
+    let normal = maeum.memory.Seed {
+        id: new_id.clone(),
+        title: s.title.clone(),
+        body: s.body.clone(),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: s.hits,
+        importance: s.importance,
+        tone: s.tone,
+        last_recalled_at: s.last_recalled_at,
+        cues: s.cues.clone(),
+        links: s.links.clone(),
+        schema_version: maeum.model.SEED_SCHEMA_VERSION,
+        recent_recalls: s.recent_recalls.clone(),
+    }
+    maeum.memory.write_seed(state, normal)?
+    maeum.memory.append_history(state, "seed_promoted", [new_id.clone(), s.id.clone()].to_vec(), .None, s.ratchet.source.clone(), now_ns)?
+    std.sys.Fs.remove(std.path.join(staged_seeds_dir(state), "${s.id}.json"))?
+    .Some(new_id)
+}
+
+priv fn remove_staged(state: str, id: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = std.path.join(staged_seeds_dir(state), "${id}.json")
+    if std.sys.Fs.exists(p) catch { _ => false } {
+        std.sys.Fs.remove(p)?
+    }
+}
+
+priv fn read_link_candidates(state: str) -> Vec<maeum.model.LinkCandidate> needs { std.sys.Fs } {
+    let out: Vec<maeum.model.LinkCandidate> = Vec.new()
+    let text = read_text(links_path(state))
+    for line in text.lines() {
+        let t = line.trim()
+        if t.len() == 0 { continue }
+        let dec: Result<maeum.model.LinkCandidate, std.json.Bad> = try std.json.decode<maeum.model.LinkCandidate>(t)
+        match dec {
+            .Ok(v) => out.push(v),
+            .Err(_) => {}
+        }
+    }
+    out
+}
+
+priv fn write_link_candidates(state: str, ls: Vec<maeum.model.LinkCandidate>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = links_path(state)
+    let parent = std.path.parent(path) catch { _ => "" }
+    if parent.len() > 0 { std.sys.Fs.make_dir_all(parent)? }
+    let out = ""
+    for l in ls {
+        out.push(std.json.encode<maeum.model.LinkCandidate>(l))
+        out.push("\n")
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+pub fn check_all(state: str, promote_ready: bool, now_ns: u64) -> StagingSummary needs { std.sys.Fs } fails { std.sys.IoError } {
+    let checked: u64 = 0
+    let passed: u64 = 0
+    let rejected: u64 = 0
+    let promoted: u64 = 0
+    let evicted: u64 = 0
+    let links_applied: u64 = 0
+    let links_rejected: u64 = 0
+    let staged = load_staged(state)?
+    for s in staged {
+        if s.ratchet.state != "staged" { continue }
+        checked += 1
+        let r = check_seed_against(state, s.clone(), now_ns)?
+        if r.passed {
+            passed += 1
+            let upd = StagedSeed {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                body: s.body.clone(),
+                created_at: s.created_at,
+                source: s.source.clone(),
+                hits: s.hits,
+                importance: s.importance,
+                tone: s.tone,
+                last_recalled_at: s.last_recalled_at,
+                cues: s.cues.clone(),
+                links: s.links.clone(),
+                schema_version: s.schema_version,
+                recent_recalls: s.recent_recalls.clone(),
+                ratchet: RatchetMeta {
+                    state: "probation".clone(),
+                    created_at: s.ratchet.created_at,
+                    expires_at: now_ns + PROBATION_DAYS * maeum.fixed.DAY_NS,
+                    exposed: 0,
+                    opened: 0,
+                    positive: 0,
+                    negative: 0,
+                    last_checked_at: now_ns,
+                    source: s.ratchet.source.clone(),
+                },
+            }
+            write_staged(state, upd)?
+            maeum.memory.append_history(state, "staging_probation", [s.id.clone()].to_vec(), .None, "".clone(), now_ns)?
+        } else {
+            rejected += 1
+            log_rejected(state, "seed", s.id.clone(), s.title.clone(), "rejected", r.reason.clone(), r.detail.clone(), now_ns)?
+            remove_staged(state, s.id.clone())?
+            maeum.memory.append_history(state, "staging_rejected", [s.id.clone()].to_vec(), .None, r.reason.clone(), now_ns)?
+        }
+    }
+    // links candidates: leave-one-in check, apply passers, reject failures
+    let links = read_link_candidates(state)
+    let remaining: Vec<maeum.model.LinkCandidate> = Vec.new()
+    for lc in links {
+        let src_active = active_has(state, lc.source_id)
+        let dst_active = active_has(state, lc.target_id)
+        if !src_active || !dst_active {
+            remaining.push(lc.clone())
+            continue
+        }
+        let r = check_link_against(state, lc.clone(), now_ns)?
+        if r.passed {
+            if apply_link(state, lc.clone(), now_ns)? {
+                links_applied += 1
+            }
+        } else {
+            links_rejected += 1
+            log_rejected(state, "link", "${lc.source_id}->${lc.target_id}", "".clone(), "rejected", r.reason.clone(), r.detail.clone(), now_ns)?
+            maeum.memory.append_history(state, "staging_link_rejected", [lc.source_id.clone(), lc.target_id.clone()].to_vec(), .None, r.reason.clone(), now_ns)?
+        }
+    }
+    write_link_candidates(state, remaining)?
+    if promote_ready {
+        let prob = load_staged(state)?
+        for s in prob {
+            if s.ratchet.state != "probation" { continue }
+            let c = counts_for(state, s.id)
+            let can_promote = (c.opened >= 1 && c.positive >= 1) || (c.opened >= 2 && c.negative == 0)
+            if c.negative > 0 {
+                rejected += 1
+                log_rejected(state, "seed", s.id.clone(), s.title.clone(), "rejected", "user_negative", "".clone(), now_ns)?
+                remove_staged(state, s.id.clone())?
+                maeum.memory.append_history(state, "staging_rejected", [s.id.clone()].to_vec(), .None, "user_negative".clone(), now_ns)?
+            } else if can_promote {
+                let r = check_seed_against(state, s.clone(), now_ns)?
+                if r.passed {
+                    match promote_candidate(state, s.clone(), now_ns)? {
+                        .Some(_) => { promoted += 1 }
+                        .None => {}
+                    }
+                } else {
+                    rejected += 1
+                    log_rejected(state, "seed", s.id.clone(), s.title.clone(), "rejected", r.reason.clone(), r.detail.clone(), now_ns)?
+                    remove_staged(state, s.id.clone())?
+                    maeum.memory.append_history(state, "staging_rejected", [s.id.clone()].to_vec(), .None, r.reason.clone(), now_ns)?
+                }
+            } else if s.ratchet.expires_at > 0 && now_ns >= s.ratchet.expires_at {
+                evicted += 1
+                log_rejected(state, "seed", s.id.clone(), s.title.clone(), "evicted", "expired", "".clone(), now_ns)?
+                remove_staged(state, s.id.clone())?
+                maeum.memory.append_history(state, "staging_evicted", [s.id.clone()].to_vec(), .None, "expired".clone(), now_ns)?
+            } else if c.exposed >= EXPOSURE_LIMIT && c.opened == 0 {
+                evicted += 1
+                log_rejected(state, "seed", s.id.clone(), s.title.clone(), "evicted", "unused", "".clone(), now_ns)?
+                remove_staged(state, s.id.clone())?
+                maeum.memory.append_history(state, "staging_evicted", [s.id.clone()].to_vec(), .None, "unused".clone(), now_ns)?
+            } else {
+                let upd = StagedSeed {
+                    id: s.id.clone(),
+                    title: s.title.clone(),
+                    body: s.body.clone(),
+                    created_at: s.created_at,
+                    source: s.source.clone(),
+                    hits: s.hits,
+                    importance: s.importance,
+                    tone: s.tone,
+                    last_recalled_at: s.last_recalled_at,
+                    cues: s.cues.clone(),
+                    links: s.links.clone(),
+                    schema_version: s.schema_version,
+                    recent_recalls: s.recent_recalls.clone(),
+                    ratchet: RatchetMeta {
+                        state: s.ratchet.state.clone(),
+                        created_at: s.ratchet.created_at,
+                        expires_at: s.ratchet.expires_at,
+                        exposed: c.exposed,
+                        opened: c.opened,
+                        positive: c.positive,
+                        negative: c.negative,
+                        last_checked_at: now_ns,
+                        source: s.ratchet.source.clone(),
+                    },
+                }
+                write_staged(state, upd)?
+            }
+        }
+    }
+    StagingSummary { checked, passed, rejected, promoted, evicted, links_applied, links_rejected }
+}
+
+priv fn active_has(state: str, id: str) -> bool needs { std.sys.Fs } {
+    let all = maeum.memory.load_all(state) catch { _ => return false }
+    for s in all {
+        if s.id == id { return true }
+    }
+    false
+}
+
+pub fn probation_hint(state: str, query: str, now_ns: u64) -> Option<maeum.memory.Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let staged = load_staged(state)?
+    let cands: Vec<maeum.memory.Seed> = Vec.new()
+    for s in staged {
+        if s.ratchet.state == "probation" {
+            let id = s.id.clone()
+            cands.push(seed_of(s, id))
+        }
+    }
+    if cands.len() == 0 { return .None }
+    let ret = maeum.retrieval.retrieve_over(cands, query, 1, now_ns)
+    if ret.status is .Miss || ret.results.len() == 0 { return .None }
+    let top = ret.results[0].seed.clone()
+    record_event(state, top.id.clone(), "exposed", now_ns)?
+    .Some(top)
+}

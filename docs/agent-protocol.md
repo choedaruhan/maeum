@@ -211,6 +211,36 @@ and in its attention query, so failures become feelings (苦) that shape the nex
   `metric_bp` has improved>=1, regressed=0, no previously-passing case fails, and miss false
   positives do not increase. Failures (exit 1) append a line to `<state>/eval/rejected.jsonl`.
   See `docs/notes/ratchet.md`.
+- **Memory ratchet (staging + probation):** new seeds from `breathe`/`sleep`/`learn` go to
+  `<state>/memory/staging/seeds/<cand_id>.json` by default (with `_ratchet` metadata) instead of
+  active `memory/seeds/`; pass `--direct` to `breathe`/`sleep`/`learn` to store straight into the
+  active store. New learned synapses from `recall` are queued in
+  `<state>/memory/staging/links.jsonl` instead of mutating active seeds immediately. Active
+  retrieval (and therefore `maeum eval`) is unchanged by staged/probation candidates.
+  - `maeum staging list` shows candidates, state and event counters.
+  - `maeum staging check [--promote-ready]` runs the interference check (`staged` ->
+    `probation` on pass, rejected on fail), checks queued link candidates, and with
+    `--promote-ready` promotes/evicts probation candidates. `maeum sleep` runs the same
+    `--promote-ready` pass after maintenance.
+  - Interference check replays the eval cases from `<state>/evals/retrieval.json` with the
+    candidate overlaid (leave-one-in) against active-only: rejects on duplicate vocabulary
+    overlap >= 0.65 (`duplicate_candidate`), any rank drop of an existing expected seed
+    (`interference_rank_drop`), a `recollected` -> non-recollected downgrade
+    (`interference_status_drop`), or a miss query becoming non-miss
+    (`interference_false_positive`).
+  - Probation candidates are never mixed into active recall ranking; after active recall,
+    `maeum recall` may append at most one matching probation hint (`[probation] <id>: <title>`,
+    JSON `probation_hints`) and logs an `exposed` event to
+    `<state>/memory/staging/probation_events.jsonl`. `maeum staging feedback <id> open|ok|bad`
+    (and `maeum read <cand_id>`, which logs `opened`) records events. Promotion requires
+    `opened>=1 & ok>=1` or `opened>=2 & bad=0` plus a fresh interference check; `bad>=1`, expiry
+    after 14 days, or `exposed>=5 & opened=0` evicts the candidate. Rejected/evicted candidates
+    and failed links append one line to `<state>/memory/logs/rejected.jsonl`
+    (`{ts,kind,id,title,verdict,reason,detail}`); promoted seeds lose `_ratchet` and receive the
+    next `s_####` id.
+  - `maeum staging promote <id> [--force]` manually promotes a candidate; `--force` bypasses a
+    failing interference check but still prints its warning. `staging/` and `logs/` are
+    excluded from the iCloud backup.
 - Evaluation: `maeum eval [--file <path>] [--json]` reads `<state>/evals/retrieval.json`
   `{"cases":[{"id","category","query","must_include_top3":[],"must_include_top5":[],
   "bonus_associative":[],"must_not_top3":[],"expected_status":"recollected|familiar|miss",

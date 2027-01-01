@@ -1,0 +1,201 @@
+namespace maeum.staging
+
+priv fn draft(title: str, body: str) -> maeum.model.SeedDraft {
+    maeum.model.SeedDraft {
+        title: title.clone(),
+        body: body.clone(),
+        importance: 2,
+        tone: 0,
+        cues: Vec.new(),
+        links: Vec.new(),
+    }
+}
+
+priv fn write_eval(state: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(state, "evals"))?
+    std.sys.write_text(std.path.join(state, "evals/retrieval.json"), r#"{"cases":[{"id":"q_dark","category":"m","query":"dark colors","expected_status":"recollected","must_include_top3":["s_0001"],"must_include_top5":["s_0001"]},{"id":"q_miss","category":"m","query":"zzzz","expected_status":"miss"}]}"#)?
+}
+
+test "staging leaves eval metrics identical before and after probation" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/s")?
+        let before_r = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200)
+        let before = match before_r { .Ok(v) => v, .Err(_) => return }
+        let st = maeum.staging.stage_draft("/s", draft("Garden notes", "roses bloom in spring"), "learn", 100)?
+        let mid_r = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200)
+        let mid = match mid_r { .Ok(v) => v, .Err(_) => return }
+        assert mid == before
+        let sum = maeum.staging.check_all("/s", false, 200)?
+        assert sum.checked == 1
+        assert sum.passed == 1
+        assert sum.rejected == 0
+        let got = maeum.staging.load_staged_one("/s", st.id.clone())
+        match got {
+            .Some(c) => {
+                assert c.ratchet.state == "probation"
+                assert c.ratchet.expires_at == 200 + maeum.staging.PROBATION_DAYS * maeum.fixed.DAY_NS
+            }
+            .None => assert false,
+        }
+        let after_r = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200)
+        let after = match after_r { .Ok(v) => v, .Err(_) => return }
+        assert after == before
+    }
+}
+
+test "staging rejects duplicate and interfering seeds with a ledger line" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/s")?
+        // duplicate candidate
+        let d1 = maeum.staging.stage_draft("/s", draft("Dark mode colors", "contrast tips"), "learn", 100)?
+        // interfering candidate: different tokens overall, but matches the query strongly
+        let d2 = maeum.staging.stage_draft("/s", draft("dark colors dark colors", "alpha beta gamma delta epsilon zeta eta theta"), "learn", 101)?
+        let sum = maeum.staging.check_all("/s", false, 200)?
+        assert sum.checked == 2
+        assert sum.rejected == 2
+        assert sum.passed == 0
+        assert maeum.memory.count("/s") == 1
+        let rejected = std.sys.Fs.read_text("/s/memory/logs/rejected.jsonl")?
+        assert rejected.contains("\"verdict\":\"rejected\"")
+        assert rejected.contains(d1.id)
+        assert rejected.contains(d2.id)
+        assert rejected.contains("duplicate_candidate") || rejected.contains("interference_rank_drop")
+        match maeum.staging.load_staged_one("/s", d1.id.clone()) { .None => {}, .Some(_) => assert false }
+        match maeum.staging.load_staged_one("/s", d2.id.clone()) { .None => {}, .Some(_) => assert false }
+    }
+}
+
+test "staging evicts an unused probation seed after five exposures" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/s")?
+        let st = maeum.staging.stage_draft("/s", draft("Garden notes", "roses bloom in spring"), "learn", 100)?
+        let s1 = maeum.staging.check_all("/s", false, 200)?
+        assert s1.passed == 1
+        let i: u64 = 0
+        while i < maeum.staging.EXPOSURE_LIMIT {
+            maeum.staging.record_event("/s", st.id.clone(), "exposed", 300 + i)?
+            i += 1
+        }
+        let s2 = maeum.staging.check_all("/s", true, 400)?
+        assert s2.evicted == 1
+        assert s2.promoted == 0
+        match maeum.staging.load_staged_one("/s", st.id.clone()) { .None => {}, .Some(_) => assert false }
+        assert maeum.memory.count("/s") == 1
+        let rejected = std.sys.Fs.read_text("/s/memory/logs/rejected.jsonl")?
+        assert rejected.contains("\"verdict\":\"evicted\"")
+        assert rejected.contains("\"reason\":\"unused\"")
+    }
+}
+
+test "staging promotes an opened and confirmed probation seed" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/s")?
+        let before_r = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 200)
+        let before = match before_r { .Ok(v) => v, .Err(_) => return }
+        let st = maeum.staging.stage_draft("/s", draft("Zebra facts", "stripes are unique"), "learn", 100)?
+        let s1 = maeum.staging.check_all("/s", false, 200)?
+        assert s1.passed == 1
+        maeum.staging.record_event("/s", st.id.clone(), "open", 300)?
+        maeum.staging.record_event("/s", st.id.clone(), "ok", 301)?
+        let s2 = maeum.staging.check_all("/s", true, 400)?
+        assert s2.promoted == 1
+        assert s2.rejected == 0
+        let active = maeum.memory.load_all("/s")?
+        assert active.len() == 2
+        assert active[1].id == "s_0002"
+        assert active[1].title == "Zebra facts"
+        let raw = std.sys.Fs.read_text("/s/memory/seeds/s_0002.json")?
+        assert !raw.contains("_ratchet")
+        assert !(std.sys.Fs.exists("/s/memory/staging/seeds/${st.id}.json") catch { _ => false })
+        let after_r = maeum.evalrun.run("/s", "/s/evals/retrieval.json", 400)
+        let after = match after_r { .Ok(v) => v, .Err(_) => return }
+        assert after == before
+    }
+}
+
+test "staging CLI lists checks feedbacks and force-promotes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        std.sys.Env.Test.clear_args()
+        std.sys.Env.Test.set("HOME", "/home")
+        std.sys.Env.Test.set("MAEUM_STATE", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/st")?
+        let st = maeum.staging.stage_draft("/st", draft("Garden notes", "roses bloom in spring"), "learn", 100)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "staging", "list"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains(st.id)
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "staging", "check", "--promote-ready"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("checked 1")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "staging", "feedback", st.id.clone(), "open"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("recorded open")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "staging", "feedback", st.id.clone(), "ok"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "staging", "check", "--promote-ready"].to_vec()) == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("promoted 1")
+        assert maeum.memory.count("/st") == 2
+    }
+}
+
+test "staging read and recall probation hint record open and exposed events" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        std.sys.Env.Test.clear_args()
+        std.sys.Env.Test.set("HOME", "/home")
+        std.sys.Env.Test.set("MAEUM_STATE", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "Dark mode colors", "contrast tips", "learn", 100)?
+        write_eval("/st")?
+        let st = maeum.staging.stage_draft("/st", draft("Zebra facts", "zebra stripes are unique"), "learn", 100)?
+        let _ = maeum.staging.check_all("/st", false, 200)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "recall", "zebra stripes"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("[probation] ${st.id}")
+        let events = std.sys.Fs.read_text("/st/memory/staging/probation_events.jsonl")?
+        assert events.contains("\"ev\":\"exposed\"")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "read", st.id.clone()].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("zebra stripes are unique")
+        let events2 = std.sys.Fs.read_text("/st/memory/staging/probation_events.jsonl")?
+        assert events2.contains("\"ev\":\"opened\"")
+        assert maeum.memory.load_all("/st")?[0].hits == 0
+    }
+}
+
+test "staging stages learned synapses until check" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let no1: Vec<str> = Vec.new()
+        let no2: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "Quasar quasar guide", "quasar facts and quasar notes", "learn", 3, 1, no1, no2, 1)?
+        let weak: Vec<maeum.model.SeedDraft> = [maeum.model.SeedDraft {
+            title: "Astronomy notes".clone(),
+            body: "one passing mention of quasar".clone(),
+            importance: 2,
+            tone: 0,
+            cues: Vec.new(),
+            links: Vec.new(),
+        }].to_vec()
+        let _ = maeum.memory.store_many("/s", weak, "learn", 2)?
+        let got = maeum.retrieval.recall("/s", "quasar", 5, 200)?
+        assert got.status == .Recollected
+        let links_txt = std.sys.Fs.read_text("/s/memory/staging/links.jsonl")?
+        assert links_txt.len() > 0
+        let before = maeum.memory.load_all("/s")?
+        assert before[0].links.len() == 0 || before[0].links[0].origin != "learned"
+        let sum = maeum.staging.check_all("/s", false, 300)?
+        assert sum.links_applied >= 1
+        let after = maeum.memory.load_all("/s")?
+        let has_learned = false
+        for l in after[0].links {
+            if l.origin == "learned" { has_learned = true }
+        }
+        assert has_learned
+    }
+}

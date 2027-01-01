@@ -215,7 +215,7 @@ test "learn command argument rules and resume" {
         let resp = r#"{"cycle":1,"mode":"learn","journal":[],"seeds":[{"title":"T","body":"B"}],"candidates":[]}"#
         provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
             std.sys.Stdio.Capture.clear_stdout()
-            assert maeum.cli.run(["maeum", "learn"].to_vec()) == 0
+            assert maeum.cli.run(["maeum", "learn", "--direct"].to_vec()) == 0
             assert std.sys.Stdio.Capture.stdout_text()?.contains("learn done: stored 1")
         }
         assert maeum.memory.count("/st") == 1

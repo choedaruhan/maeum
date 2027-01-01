@@ -19,6 +19,14 @@ pub struct Synapse {
     pub last_reinforced_at: u64,
 }
 
+@derive(std.Eq, std.Show, std.Json)
+pub struct LinkCandidate {
+    pub ts: u64,
+    pub source_id: str,
+    pub target_id: str,
+    pub weight_bp: u64,
+}
+
 @derive(std.Eq, std.Copy, std.Show, std.Json)
 pub enum EntryKind { Question, Worry, Hypothesis, Lesson }
 
