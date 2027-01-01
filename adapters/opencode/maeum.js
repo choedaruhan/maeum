@@ -181,7 +181,11 @@ function injectPointers(sid, rawText) {
       return;
     }
     const lines = [
-      ...pointers.map((p) => `- [${p.id}] ${p.title} — ${p.cue}`),
+      ...pointers.flatMap((p) => {
+        const base = `- [${p.id}] ${p.title} — ${p.cue}`;
+        const rels = Array.isArray(p.relations) ? p.relations.slice(0, 2) : [];
+        return [base, ...rels.map((r) => `  ${r}`)];
+      }),
       ...probation.map((p) => `- [${p.id}] ${p.title} — ${p.cue} (new, unverified)`),
     ];
     const note = {
