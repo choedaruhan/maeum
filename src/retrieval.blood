@@ -27,6 +27,7 @@ pub struct Retrieval {
     pub status: Recognition,
     pub margin_bp: u64,
     pub results: Vec<RankedSeed>,
+    pub activations: Vec<u64>,
 }
 
 priv struct QFeature {
@@ -163,7 +164,7 @@ priv fn copy_seed(s: maeum.memory.Seed) -> maeum.memory.Seed {
 pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = maeum.memory.load_all(state)?
     let n = all.len()
-    let empty = Retrieval { status: .Miss, margin_bp: 0, results: Vec.new() }
+    let empty = Retrieval { status: .Miss, margin_bp: 0, results: Vec.new(), activations: Vec.new() }
     let features = query_feature_list(query)
     if features.len() == 0 || n == 0 { return empty }
 
@@ -269,14 +270,22 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
             if act[u] > 0 {
                 let out_sum: u64 = 0
                 for link in all[u].links {
-                    if link_target(all, link.target_id) is .Some(_) { out_sum += link.weight_bp }
+                    match link_target(all, link.target_id) {
+                        .Some(v) => {
+                            let avg = (all[u].importance + all[v].importance) / 2
+                            out_sum += maeum.synapse.effective_weight(link, avg, now_ns)
+                        }
+                        .None => {}
+                    }
                 }
                 if out_sum > 0 {
                     let denom = out_sum + 5000
                     for link in all[u].links {
                         match link_target(all, link.target_id) {
                             .Some(v) => {
-                                let p = (link.weight_bp * 10000) / denom
+                                let avg = (all[u].importance + all[v].importance) / 2
+                                let w = maeum.synapse.effective_weight(link, avg, now_ns)
+                                let p = (w * 10000) / denom
                                 inflow[v] = inflow[v] + maeum.fixed.mul_bp(act[u], p)
                             }
                             .None => {}
@@ -340,7 +349,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
     let status: Recognition = if s1 < 1800 { .Miss }
         else if s1 >= 4500 && margin >= 13500 { .Recollected }
         else { .Familiar }
-    if status is .Miss { return Retrieval { status: .Miss, margin_bp: margin, results: Vec.new() } }
+    if status is .Miss { return Retrieval { status: .Miss, margin_bp: margin, results: Vec.new(), activations: Vec.new() } }
     let cap = match status {
         .Recollected => if limit < 3 { limit } else { 3 },
         .Familiar => if limit < 7 { limit } else { 7 },
@@ -357,7 +366,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
         })
         k += 1
     }
-    Retrieval { status, margin_bp: margin, results }
+    Retrieval { status, margin_bp: margin, results, activations: act }
 }
 
 fn add_field_score(idf: u64, feat_weight: u64, tf: u64, field_weight_bp: u64, r_bp: u64) -> u64 {
@@ -398,10 +407,34 @@ pub fn search(state: str, query: str, limit: u64, now_ns: u64) -> Vec<maeum.memo
 pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval needs { std.sys.Fs } fails { std.sys.IoError } {
     let r = retrieve(state, query, limit, now_ns)?
     if !(r.status is .Recollected) { return r }
-    let updated: Vec<RankedSeed> = Vec.new()
+    let all = maeum.memory.load_all(state)?
+    let n = all.len()
+    let work: Vec<maeum.memory.Seed> = Vec.new()
+    let dirty: Vec<bool> = Vec.new()
+    let i: u64 = 0
+    while i < n {
+        work.push(copy_seed(all[i]))
+        dirty.push(false)
+        i += 1
+    }
+    // result indices in all
+    let ridx: Vec<u64> = Vec.new()
     for it in r.results {
-        let s = copy_seed(it.seed)
-        let next = maeum.memory.Seed {
+        let j: u64 = 0
+        let found: u64 = 0
+        let has = false
+        while j < n {
+            if all[j].id == it.seed.id { if !has { found = j; has = true } }
+            j += 1
+        }
+        ridx.push(found)
+    }
+    // bumps for recollected results
+    let a: u64 = 0
+    while a < ridx.len() {
+        let idx = ridx[a]
+        let s = work[idx].clone()
+        work[idx] = maeum.memory.Seed {
             id: s.id.clone(),
             title: s.title.clone(),
             body: s.body.clone(),
@@ -416,10 +449,72 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
             schema_version: s.schema_version,
             recent_recalls: push_recent(s.recent_recalls, now_ns),
         }
-        maeum.memory.write_seed(state, next)?
-        updated.push(RankedSeed { seed: next, score_bp: it.score_bp, inferred: it.inferred })
+        dirty[idx] = true
+        a += 1
     }
-    Retrieval { status: r.status, margin_bp: r.margin_bp, results: updated }
+    // co-recall Hebbian pairs among recollected results
+    a = 0
+    while a < ridx.len() {
+        let b: u64 = 0
+        while b < ridx.len() {
+            if a != b {
+                let ia = ridx[a]
+                let ib = ridx[b]
+                let eta: u64 = if !r.results[a].inferred && r.results[b].inferred { 2250 } else { 1500 }
+                let other_imp = work[ib].importance
+                let other_tone = work[ib].tone
+                let avg = (work[ia].importance + other_imp) / 2
+                let target = work[ib].id.clone()
+                work[ia] = maeum.synapse.reinforce_pair(work[ia].clone(), target, now_ns, eta, other_imp, other_tone, avg)
+                dirty[ia] = true
+            }
+            b += 1
+        }
+        a += 1
+    }
+    // weak co-activation along existing edges (both endpoints >= 0.30)
+    if r.activations.len() == n {
+        let u: u64 = 0
+        while u < n {
+            if r.activations[u] >= 3000 {
+                let targets: Vec<str> = Vec.new()
+                for l in work[u].links {
+                    targets.push(l.target_id.clone())
+                }
+                for target in targets {
+                    let v: u64 = 0
+                    let found_v: u64 = 0
+                    let has_v = false
+                    while v < n {
+                        if work[v].id == target { if !has_v { found_v = v; has_v = true } }
+                        v += 1
+                    }
+                    if has_v && found_v != u && r.activations[found_v] >= 3000 {
+                        let other_imp = work[found_v].importance
+                        let other_tone = work[found_v].tone
+                        let avg = (work[u].importance + other_imp) / 2
+                        work[u] = maeum.synapse.reinforce_pair(work[u].clone(), target, now_ns, maeum.synapse.ETA_SPREAD_BP, other_imp, other_tone, avg)
+                        dirty[u] = true
+                    }
+                }
+            }
+            u += 1
+        }
+    }
+    // persist dirty seeds
+    i = 0
+    while i < n {
+        if dirty[i] { maeum.memory.write_seed(state, work[i].clone())? }
+        i += 1
+    }
+    let results: Vec<RankedSeed> = Vec.new()
+    a = 0
+    while a < ridx.len() {
+        let idx = ridx[a]
+        results.push(RankedSeed { seed: work[idx].clone(), score_bp: r.results[a].score_bp, inferred: r.results[a].inferred })
+        a += 1
+    }
+    Retrieval { status: r.status, margin_bp: r.margin_bp, results, activations: r.activations }
 }
 
 priv fn push_recent(prev: Vec<u64>, now_ns: u64) -> Vec<u64> {

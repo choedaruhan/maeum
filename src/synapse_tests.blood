@@ -1,0 +1,111 @@
+namespace maeum.synapse
+
+priv fn mk_seed(id: str, importance: u64, links: Vec<maeum.model.Synapse>) -> maeum.memory.Seed {
+    maeum.memory.Seed {
+        id: id.clone(),
+        title: "T".clone(),
+        body: "B".clone(),
+        created_at: 0,
+        source: "test".clone(),
+        hits: 0,
+        importance,
+        tone: 0,
+        last_recalled_at: .None,
+        cues: Vec.new(),
+        links: links.clone(),
+        schema_version: 2,
+        recent_recalls: Vec.new(),
+    }
+}
+
+priv fn syn(target: str, weight: u64, origin: str, at: u64) -> maeum.model.Synapse {
+    maeum.model.Synapse { target_id: target.clone(), weight_bp: weight, origin: origin.clone(), last_reinforced_at: at }
+}
+
+test "effective weight decays virtually with explicit floor" {
+    let day = maeum.fixed.DAY_NS
+    let l = syn("s_0002", 10000, "explicit", 0)
+    assert maeum.synapse.effective_weight(l, 1, 30 * day) == 5000
+    assert maeum.synapse.effective_weight(l, 1, 0) == 10000
+    let low = syn("s_0002", 1000, "explicit", 0)
+    assert maeum.synapse.effective_weight(low, 1, 0) == 1500
+    let learned = syn("s_0002", 10000, "learned", 0)
+    assert maeum.synapse.effective_weight(learned, 1, 0) == 10000
+}
+
+test "reinforce pair creates learned edge and saturates at 10000" {
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    let s = mk_seed("s_0001", 2, links)
+    let r = maeum.synapse.reinforce_pair(s, "s_0002", 10, maeum.synapse.ETA_CO_BP, 1, 0, 2)
+    assert r.links.len() == 1
+    assert r.links[0].origin == "learned"
+    assert r.links[0].weight_bp == 1500
+    let cur = r
+    let i: u64 = 0
+    while i < 50 {
+        cur = maeum.synapse.reinforce_pair(cur, "s_0002", 10, maeum.synapse.ETA_CO_BP, 1, 0, 2)
+        i += 1
+    }
+    assert cur.links[0].weight_bp <= 10000
+    assert cur.links[0].weight_bp > 9000
+}
+
+test "outgoing cap drops weakest learned and caps edge count" {
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    let s = mk_seed("s_0001", 2, links)
+    let cur = s
+    let k: u64 = 2
+    while k < 32 {
+        let target = maeum.memory.format_id(k)
+        cur = maeum.synapse.reinforce_pair(cur, target, 10, 1500, 2, 0, 2)
+        k += 1
+    }
+    assert cur.links.len() <= maeum.model.LINK_MAX
+}
+
+test "maintain decays prunes low learned floors explicit and scales outgoing sum" {
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    links.push(syn("s_0002", 400, "learned", 0))
+    links.push(syn("s_0003", 100, "explicit", 0))
+    let s = mk_seed("s_0001", 1, links)
+    let all: Vec<maeum.memory.Seed> = [s.clone()].to_vec()
+    let m = maeum.synapse.maintain_seed(s, all, 0)
+    assert m.links.len() == 1
+    assert m.links[0].target_id == "s_0003"
+    assert m.links[0].weight_bp == 1500
+
+    let heavy: Vec<maeum.model.Synapse> = Vec.new()
+    let k: u64 = 2
+    while k < 12 {
+        heavy.push(syn(maeum.memory.format_id(k), 10000, "learned", 0))
+        k += 1
+    }
+    let h = mk_seed("s_0001", 3, heavy)
+    let hall: Vec<maeum.memory.Seed> = [h.clone()].to_vec()
+    let hm = maeum.synapse.maintain_seed(h, hall, 0)
+    let sum: u64 = 0
+    for l in hm.links { sum += l.weight_bp }
+    assert sum <= maeum.synapse.OUT_CAP_BP
+}
+
+test "consolidate maintenance persists decay and prunes" {
+    provide { std.sys.MemFs } {
+        let links: Vec<maeum.model.Synapse> = Vec.new()
+        links.push(syn("s_0002", 10000, "learned", 0))
+        links.push(syn("s_0003", 10000, "explicit", 0))
+        let s1 = mk_seed("s_0001", 2, links)
+        let no_links: Vec<maeum.model.Synapse> = Vec.new()
+        let s2 = mk_seed("s_0002", 2, no_links)
+        let s3 = mk_seed("s_0003", 2, no_links)
+        maeum.memory.write_seed("/s", s1)?
+        maeum.memory.write_seed("/s", s2)?
+        maeum.memory.write_seed("/s", s3)?
+        let day = maeum.fixed.DAY_NS
+        let changed = maeum.consolidate.maintain("/s", 200 * day)?
+        assert changed == 1
+        let after = maeum.memory.load_all("/s")?
+        let w1 = after[0].links[0].weight_bp
+        assert w1 < 10000
+        assert after[0].links[0].last_reinforced_at == 200 * day
+    }
+}

@@ -1,0 +1,30 @@
+namespace maeum.consolidate
+
+pub fn maintain(state: str, now_ns: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = maeum.memory.load_all(state)?
+    let n = all.len()
+    let changed: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let m = maeum.synapse.maintain_seed(all[i].clone(), all, now_ns)
+        if !links_equal(m.links, all[i].links) {
+            maeum.memory.write_seed(state, m)?
+            changed += 1
+        }
+        i += 1
+    }
+    changed
+}
+
+priv fn links_equal(a: [maeum.model.Synapse], b: [maeum.model.Synapse]) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].target_id != b[i].target_id { return false }
+        if a[i].weight_bp != b[i].weight_bp { return false }
+        if a[i].origin != b[i].origin { return false }
+        if a[i].last_reinforced_at != b[i].last_reinforced_at { return false }
+        i += 1
+    }
+    true
+}

@@ -83,3 +83,37 @@ test "retrieval is deterministic and ignores corrupt files and dangling links" {
         assert a.results[0].seed.id == "s_0001"
     }
 }
+
+test "repeated recall keeps weights and outgoing sums bounded" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let no1: Vec<str> = Vec.new()
+        let no2: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "Quasar quasar guide", "quasar facts and quasar notes", "learn", 3, 1, no1, no2, 1)?
+        let weak: Vec<maeum.model.SeedDraft> = [maeum.model.SeedDraft {
+            title: "Astronomy notes".clone(),
+            body: "one passing mention of quasar".clone(),
+            importance: 2,
+            tone: 0,
+            cues: Vec.new(),
+            links: Vec.new(),
+        }].to_vec()
+        let _ = maeum.memory.store_many("/s", weak, "learn", 2)?
+        let first = maeum.retrieval.recall("/s", "quasar", 5, 100)?
+        assert first.status == .Recollected
+        let k: u64 = 0
+        while k < 50 {
+            let _ = maeum.retrieval.recall("/s", "quasar", 5, 100)?
+            k += 1
+        }
+        let all = maeum.memory.load_all("/s")?
+        for s in all {
+            let sum: u64 = 0
+            assert s.links.len() <= maeum.model.LINK_MAX
+            for l in s.links {
+                assert l.weight_bp <= 10000
+                sum += l.weight_bp
+            }
+            assert sum <= 40000
+        }
+    }
+}

@@ -1,0 +1,141 @@
+namespace maeum.synapse
+
+pub const EXPLICIT_FLOOR_BP: u64 = 1500
+pub const PRUNE_BP: u64 = 500
+pub const OUT_CAP_BP: u64 = 40000
+pub const ETA_CO_BP: u64 = 1500
+pub const ETA_SPREAD_BP: u64 = 200
+pub const TAU_DAYS_PER_IMP: u64 = 30
+
+pub fn effective_weight(link: maeum.model.Synapse, avg_imp: u64, now_ns: u64) -> u64 {
+    let imp = if avg_imp > 0 { avg_imp } else { 1 }
+    let half = TAU_DAYS_PER_IMP * imp
+    let dt_days = if now_ns > link.last_reinforced_at { (now_ns - link.last_reinforced_at) / maeum.fixed.DAY_NS } else { 0 }
+    let w = maeum.fixed.decay_bp(link.weight_bp, dt_days, half)
+    if link.origin == "explicit" && w < EXPLICIT_FLOOR_BP { return EXPLICIT_FLOOR_BP }
+    w
+}
+
+priv fn with_links(s: maeum.memory.Seed, links: Vec<maeum.model.Synapse>) -> maeum.memory.Seed {
+    maeum.memory.Seed {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        body: s.body.clone(),
+        created_at: s.created_at,
+        source: s.source.clone(),
+        hits: s.hits,
+        importance: s.importance,
+        tone: s.tone,
+        last_recalled_at: s.last_recalled_at,
+        cues: s.cues.clone(),
+        links: links.clone(),
+        schema_version: s.schema_version,
+        recent_recalls: s.recent_recalls.clone(),
+    }
+}
+
+priv fn drop_weakest_learned(links: Vec<maeum.model.Synapse>) -> Vec<maeum.model.Synapse> {
+    let cur: Vec<maeum.model.Synapse> = links.clone()
+    while cur.len() > maeum.model.LINK_MAX {
+        let drop_idx: u64 = 0
+        let drop_w: u64 = 100000
+        let has = false
+        let i: u64 = 0
+        while i < cur.len() {
+            if cur[i].origin != "explicit" && cur[i].weight_bp < drop_w {
+                drop_w = cur[i].weight_bp
+                drop_idx = i
+                has = true
+            }
+            i += 1
+        }
+        if !has { break }
+        let next: Vec<maeum.model.Synapse> = Vec.new()
+        let j: u64 = 0
+        while j < cur.len() {
+            if j != drop_idx { next.push(cur[j].clone()) }
+            j += 1
+        }
+        cur = next
+    }
+    cur
+}
+
+pub fn reinforce_pair(seed: maeum.memory.Seed, target_id: str, now_ns: u64, eta_bp: u64, other_imp: u64, other_tone: u64, avg_imp: u64) -> maeum.memory.Seed {
+    let imp_m1 = if other_imp > 0 { other_imp - 1 } else { 0 }
+    let phi = 10000 + 1500 * imp_m1 + 1000 * other_tone
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    let found = false
+    for l in seed.links {
+        if l.target_id == target_id && !found {
+            found = true
+            let decayed = effective_weight(l, avg_imp, now_ns)
+            let inc = maeum.fixed.mul_bp(maeum.fixed.mul_bp(eta_bp, 10000 - decayed), phi)
+            let w_full = decayed + inc
+            let w = if w_full > 10000 { 10000 } else { w_full }
+            links.push(maeum.model.Synapse {
+                target_id: l.target_id.clone(),
+                weight_bp: w,
+                origin: l.origin.clone(),
+                last_reinforced_at: now_ns,
+            })
+        } else {
+            links.push(l.clone())
+        }
+    }
+    if !found {
+        let w0 = maeum.fixed.mul_bp(maeum.fixed.mul_bp(eta_bp, 10000), phi)
+        let w = if w0 < 1 { 1 } else { w0 }
+        links.push(maeum.model.Synapse {
+            target_id: target_id.clone(),
+            weight_bp: w,
+            origin: "learned".clone(),
+            last_reinforced_at: now_ns,
+        })
+    }
+    with_links(seed, drop_weakest_learned(links))
+}
+
+priv fn importance_of(all: [maeum.memory.Seed], id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < all.len() {
+        if all[i].id == id { return .Some(all[i].importance) }
+        i += 1
+    }
+    .None
+}
+
+pub fn maintain_seed(seed: maeum.memory.Seed, all: [maeum.memory.Seed], now_ns: u64) -> maeum.memory.Seed {
+    let links: Vec<maeum.model.Synapse> = Vec.new()
+    for l in seed.links {
+        let other_imp = importance_of(all, l.target_id) ?? seed.importance
+        let avg = (seed.importance + other_imp) / 2
+        let w = effective_weight(l, avg, now_ns)
+        if l.origin == "learned" && w < PRUNE_BP { continue }
+        links.push(maeum.model.Synapse {
+            target_id: l.target_id.clone(),
+            weight_bp: w,
+            origin: l.origin.clone(),
+            last_reinforced_at: now_ns,
+        })
+    }
+    let capped = drop_weakest_learned(links)
+    let sum: u64 = 0
+    for l in capped { sum += l.weight_bp }
+    let scaled: Vec<maeum.model.Synapse> = Vec.new()
+    if sum > OUT_CAP_BP && sum > 0 {
+        for l in capped {
+            let w2 = (l.weight_bp * OUT_CAP_BP) / sum
+            if l.origin == "explicit" && w2 < EXPLICIT_FLOOR_BP { w2 = EXPLICIT_FLOOR_BP }
+            scaled.push(maeum.model.Synapse {
+                target_id: l.target_id.clone(),
+                weight_bp: w2,
+                origin: l.origin.clone(),
+                last_reinforced_at: l.last_reinforced_at,
+            })
+        }
+    } else {
+        for l in capped { scaled.push(l.clone()) }
+    }
+    with_links(seed, scaled)
+}

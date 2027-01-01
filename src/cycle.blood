@@ -547,6 +547,7 @@ pub fn breathe(state: str, p: maeum.policy.Policy, extra_events: Option<str>) ->
         }
         .None => {}
     }
+    let _ = maeum.consolidate.maintain(state, now)?
     match apply_journal_ops(state, rec.seq, journal_ops, now)? {
         .Ok(_) => {}
         .Err(msg) => {
