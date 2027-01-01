@@ -525,3 +525,31 @@ test "sleep brief reserves slots for unenriched seeds" {
         assert !ids.contains("s_0002")
     }
 }
+
+test "loader bounds recents, clamps weights and normalizes origin" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/memory/seeds")?
+        let txt = "{\"schema_version\":2,\"id\":\"s_0001\",\"title\":\"T\",\"body\":\"B\",\"created_at\":0,\"source\":\"test\",\"hits\":0,\"importance\":2,\"tone\":0,\"recent_recalls\":[1,2,3,4,5,6,7,8,9,10,\"bad\"],\"links\":[{\"target_id\":\"s_0002\",\"weight_bp\":20000,\"origin\":\"weird\",\"last_reinforced_at\":5}]}"
+        std.sys.write_text("/s/memory/seeds/s_0001.json", txt)?
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].recent_recalls.len() == 8
+        assert all[0].recent_recalls[0] == 3
+        assert all[0].recent_recalls[7] == 10
+        assert all[0].links[0].weight_bp == 10000
+        assert all[0].links[0].origin == "explicit"
+    }
+}
+
+test "forget removes inbound links from other seeds" {
+    provide { std.sys.MemFs } {
+        let nc: Vec<str> = Vec.new()
+        let _ = maeum.memory.store_full_ext("/s", "one", "b1", "learn", 2, 0, nc, ["s_0002".clone()].to_vec(), 1)?
+        let _ = maeum.memory.store("/s", "two", "b2", "learn", 2)?
+        assert maeum.memory.load_all("/s")?[0].links.len() == 1
+        let _ = maeum.memory.forget_seed("/s", "s_0002", "gone", 3)?
+        let all = maeum.memory.load_all("/s")?
+        assert all.len() == 1
+        assert all[0].links.len() == 0
+    }
+}

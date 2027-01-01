@@ -217,3 +217,14 @@ test "linked seeds get additive spread without lowering direct seed" {
         assert after.results[1].inferred
     }
 }
+
+test "recall with limit zero writes no recalled history" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let _ = maeum.memory.store("/s", "Unique quasar", "quasar facts", "learn", 1)?
+        std.sys.Fs.remove("/s/memory/history.jsonl")?
+        let r = maeum.retrieval.recall("/s", "quasar", 0, 10)?
+        assert r.status == .Recollected
+        assert r.results.len() == 0
+        assert !(std.sys.Fs.exists("/s/memory/history.jsonl") catch { _ => false })
+    }
+}

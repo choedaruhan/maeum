@@ -194,7 +194,7 @@ priv fn top_link_indices_of(seed: maeum.memory.Seed, all: [maeum.memory.Seed], n
             let wb = weights[order[best]]
             let ta = seed.links[idx[order[b]]].target_id
             let tb = seed.links[idx[order[best]]].target_id
-            let before = if wa != wb { wa > wb } else { ta < tb }
+            let before = if wa != wb { wa > wb } else { maeum.memory.id_num(ta) < maeum.memory.id_num(tb) }
             if before { best = b }
             b += 1
         }
@@ -307,7 +307,7 @@ pub fn retrieve(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval ne
         while b < m {
             let ia = order[best]
             let ib = order[b]
-            let before = if scores[ib] != scores[ia] { scores[ib] > scores[ia] } else { all[ib].id < all[ia].id }
+            let before = if scores[ib] != scores[ia] { scores[ib] > scores[ia] } else { maeum.memory.id_num(all[ib].id) < maeum.memory.id_num(all[ia].id) }
             if before { best = b }
             b += 1
         }
@@ -467,7 +467,7 @@ priv fn ranks_before(a: maeum.memory.Seed, sa: u64, b: maeum.memory.Seed, sb: u6
     if a.importance != b.importance { return a.importance > b.importance }
     if a.tone != b.tone { return a.tone > b.tone }
     if a.hits != b.hits { return a.hits > b.hits }
-    a.id < b.id
+    maeum.memory.id_num(a.id) < maeum.memory.id_num(b.id)
 }
 
 pub fn search(state: str, query: str, limit: u64, now_ns: u64) -> Vec<maeum.memory.Seed> needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -592,7 +592,9 @@ pub fn recall(state: str, query: str, limit: u64, now_ns: u64) -> Retrieval need
     }
     let recalled_ids: Vec<str> = Vec.new()
     for idx in ridx { recalled_ids.push(work[idx].id.clone()) }
-    maeum.memory.append_history(state, "recalled", recalled_ids, .None, maeum.retrieval.status_str(r.status), now_ns)?
+    if recalled_ids.len() > 0 {
+        maeum.memory.append_history(state, "recalled", recalled_ids, .None, maeum.retrieval.status_str(r.status), now_ns)?
+    }
     let reinforced_ids: Vec<str> = Vec.new()
     i = 0
     while i < n {
