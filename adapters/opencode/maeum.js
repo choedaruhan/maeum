@@ -294,6 +294,7 @@ function noteToolForVoyage(event, failed) {
 function handlePrompt(sid, text) {
   try {
     if (!sid) return;
+    activeSid = sid;
     finishVoyage(sid, text);
     if (text) injectBrief(sid, text);
   } catch {
@@ -358,8 +359,8 @@ function onContext(event, sid) {
     if (sid && pointerNotes.has(sid)) ptr = pointerNotes.get(sid);
     else if (lastPointer && Date.now() - lastPointer.at < 10 * 60 * 1000) ptr = lastPointer;
     if (ptr && Date.now() - ptr.at >= 10 * 60 * 1000) ptr = null;
-    if (!pending && !ptr) return;
     // Replace earlier ma.eum notes if present, keep the prefix stable.
+    // Cleanup must run even when there is no replacement note.
     for (let i = event.system.length - 1; i >= 0; i--) {
       const part = event.system[i];
       if (
