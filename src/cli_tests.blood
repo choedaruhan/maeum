@@ -737,3 +737,46 @@ test "index_args_and_command_failure" {
         assert maeum.cli.run(["maeum", "index", "--bogus"].to_vec()) == 2
     }
 }
+
+test "find_skills_queries_catalog_and_rejects_korean" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Fs.make_dir_all("/st/cache")?
+        std.sys.write_text("/st/cache/skills.idx", brief_fixture_index())?
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+
+        assert maeum.cli.run(["maeum", "find", "--skills", "dark", "mode", "colors", "--json"].to_vec()) == 0
+        let v = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "query")) ?? "") == "dark mode colors"
+        match maeum.jsonutil.field(v.clone(), "stars") {
+            .List { items } => {
+                assert items.len() == 1
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(items[0].clone(), "id")) ?? "") == "demo"
+                assert (maeum.jsonutil.as_str(maeum.jsonutil.field(items[0], "name")) ?? "") == "Demo"
+            }
+            _ => assert false,
+        }
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "find", "--skills", "dark", "mode"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("[skill:demo] Demo")
+
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "find", "--skills", "다크모드"].to_vec()) == 2
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("English keywords only")
+    }
+}
+
+test "find_skills_reports_missing_or_stale_catalog" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "find", "--skills", "dark", "mode"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stderr_text()? == "maeum: catalog_stale\n"
+    }
+}

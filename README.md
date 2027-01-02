@@ -119,6 +119,7 @@ maeum recall "<query>" [--limit N] [--json] [--passive]
 maeum recall --id <id>
 maeum read <id> [--json]
 maeum brief "<query>" [--json | --format prompt] [--sid ID]
+maeum find --skills "<english keywords>" [--limit N] [--json]
 maeum open <skill:ID|seed:ID> [--json] [--sid ID]
 maeum index [--check] [--byeol PATH]
 maeum trust --list
@@ -142,6 +143,7 @@ maeum index --check --byeol /path/to/byeol-oracle
 ## v1 한계
 
 - 스킬 원문 자동 주입 없음: `brief`는 스킬 포인터만 추천하고, 원문은 `maeum open skill:<id>`로 명시적으로 읽는다. 원본 스킬·문서는 학습 재료로 한 번 읽고, 완료 후 학습 브리프도 삭제된다.
+- 한국어 프롬프트에서 `brief`는 스킬 후보를 생략(`star_skip: non_english`)하고, 플러그인이 에이전트에게 작업을 영어 키워드로 바꿔 `maeum find --skills "<english keywords>"`로 스킬을 찾도록 안내한다.
 - 원본 학습 자료 파일의 자동 삭제는 하지 않는다(사람 몫).
 - 구조 변경·자기 코드 수정 없음. judge/eval/label 없음.
 - Blood early pre-alpha: `std`만 사용하며 API가 바뀔 수 있다.
