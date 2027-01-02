@@ -116,6 +116,30 @@ function pendingNote(pending) {
 
 const pointerNotes = new Map();
 let lastPointer = null;
+const records = new Map();
+let activeSid = null;
+
+const CORRECTION_RE = /그\s*스킬\s*말고|틀렸|not that|wrong/i;
+const OPEN_RE = /\bmaeum\s+(?:open|read)\s+((?:skill:|seed:)?[A-Za-z0-9_:.-]+)/g;
+
+function safeStringify(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  try {
+    const seen = new WeakSet();
+    return (
+      JSON.stringify(value, (_key, v) => {
+        if (v && typeof v === "object") {
+          if (seen.has(v)) return undefined;
+          seen.add(v);
+        }
+        return v;
+      }) ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
 
 function extractSid(args) {
   for (const a of args) {
@@ -164,42 +188,116 @@ function extractText(args) {
   return "";
 }
 
-function injectPointers(sid, rawText) {
+function finishVoyage(sid, nextText) {
+  try {
+    if (!sid || !records.has(sid)) return;
+    const rec = records.get(sid);
+    records.delete(sid);
+    rec.ended_at = Date.now() * 1e6;
+    rec.correction_cue = CORRECTION_RE.test(String(nextText ?? "")) ? "matched" : null;
+    runMaeum(["voyage", "record", "--json", JSON.stringify(rec)], 1500);
+  } catch {
+    // voyage recording is best-effort
+  }
+}
+
+function injectBrief(sid, rawText) {
   try {
     if (!initialized() || !sid) return;
-    const text = String(rawText ?? "").trim();
-    if (text.length < 15) return;
+    const text = String(rawText ?? "");
+    if (text.trim().length < 15) return;
     const q = text.slice(0, 500);
-    const out = runMaeum(["recall", "--passive", "--json", "--sid", sid, q], 3000);
+    const out = runMaeum(["brief", "--sid", sid, "--json", q], 3000);
     if (!out) return;
     const parsed = JSON.parse(out);
-    const pointers = Array.isArray(parsed?.pointers) ? parsed.pointers : [];
-    const probation = Array.isArray(parsed?.probation_hints) ? parsed.probation_hints : [];
-    if (!pointers.length && !probation.length) {
+    const block = typeof parsed?.block === "string" ? parsed.block : "";
+    if (!block) {
       pointerNotes.delete(sid);
       lastPointer = null;
-      return;
+    } else {
+      const note = { at: Date.now(), text: block };
+      pointerNotes.set(sid, note);
+      lastPointer = note;
     }
-    const lines = [
-      ...pointers.flatMap((p) => {
-        const base = `- [${p.id}] ${p.title} — ${p.cue}`;
-        const rels = Array.isArray(p.relations) ? p.relations.slice(0, 2) : [];
-        return [base, ...rels.map((r) => `  ${r}`)];
-      }),
-      ...probation.map((p) => `- [${p.id}] ${p.title} — ${p.cue} (new, unverified)`),
-    ];
-    const note = {
-      at: Date.now(),
-      text: [
-        "[마음(maeum) 기억 포인터]",
-        "아래는 지난 경험에서 꺼낸 후보입니다. 관련이 있으면 추측하지 말고 `maeum read <id>`로 확인하세요.",
-        ...lines,
-      ].join("\n"),
-    };
-    pointerNotes.set(sid, note);
-    lastPointer = note;
+    const routeIds = Array.isArray(parsed?.routes)
+      ? parsed.routes.map((r) => r?.id).filter((id) => typeof id === "string" && id)
+      : [];
+    const starIds = Array.isArray(parsed?.stars)
+      ? parsed.stars.map((s) => s?.id).filter((id) => typeof id === "string" && id)
+      : [];
+    records.set(sid, {
+      sid,
+      started_at: Date.now() * 1e6,
+      ended_at: null,
+      routes: routeIds,
+      stars: starIds,
+      opened: [],
+      tool_ok: 0,
+      tool_failed: 0,
+      correction_cue: null,
+    });
+    activeSid = sid;
   } catch {
-    // pointer injection is best-effort
+    // brief injection is best-effort
+  }
+}
+
+function noteToolForVoyage(event, failed) {
+  try {
+    const sid = extractSid([event]) ?? activeSid;
+    if (!sid) return;
+    const rec = records.get(sid);
+    if (!rec) return;
+    if (failed) rec.tool_failed += 1;
+    else rec.tool_ok += 1;
+    const sources = [
+      event.args,
+      event.input,
+      event.arguments,
+      event.parameters,
+      event.metadata,
+      event.result?.metadata,
+      event.result?.args,
+      event.result?.input,
+      event.result?.parameters,
+    ];
+    let blob = "";
+    for (const src of sources) {
+      if (typeof src === "string") blob += src + "\n";
+      else if (src && typeof src === "object") blob += safeStringify(src) + "\n";
+    }
+    OPEN_RE.lastIndex = 0;
+    let m;
+    while ((m = OPEN_RE.exec(blob)) !== null) {
+      const raw = m[1];
+      let kind = "skill";
+      let id = raw;
+      if (raw.startsWith("skill:")) {
+        kind = "skill";
+        id = raw.slice("skill:".length);
+      } else if (raw.startsWith("seed:")) {
+        kind = "seed";
+        id = raw.slice("seed:".length);
+      } else if (/^s_\d+$/.test(raw)) {
+        kind = "seed";
+      }
+      if (!id) continue;
+      if (!rec.opened.some((o) => o.kind === kind && o.id === id)) {
+        rec.opened.push({ kind, id, via: "open" });
+      }
+    }
+  } catch {
+    // voyage tracking is best-effort
+  }
+}
+
+function handlePrompt(sid, text) {
+  try {
+    if (!sid) return;
+    finishVoyage(sid, text);
+    if (text) injectBrief(sid, text);
+  } catch {
+    // never break the host
   }
 }
 
@@ -207,7 +305,7 @@ function onPrompt(...args) {
   try {
     const sid = extractSid(args);
     const text = extractText(args);
-    if (sid && text) injectPointers(sid, text);
+    handlePrompt(sid, text);
   } catch {
     // never break the host
   }
@@ -240,6 +338,7 @@ function onToolAfter(event) {
         callID: event.id ?? event.callID,
       });
     }
+    noteToolForVoyage(event, failed);
   } catch {
     // senses are best-effort
   }
@@ -263,7 +362,12 @@ function onContext(event, sid) {
     // Replace earlier ma.eum notes if present, keep the prefix stable.
     for (let i = event.system.length - 1; i >= 0; i--) {
       const part = event.system[i];
-      if (part && part.type === "text" && typeof part.text === "string" && part.text.startsWith("[마음(maeum)")) {
+      if (
+        part &&
+        part.type === "text" &&
+        typeof part.text === "string" &&
+        (part.text.startsWith("[마음(maeum)") || part.text.startsWith("<maeum_context"))
+      ) {
         event.system.splice(i, 1);
       }
     }
@@ -379,7 +483,7 @@ export const MaeumPracticePlugin = async () => {
       try {
         const sid = input?.sessionID ?? input?.session?.id;
         const text = extractText([output?.parts, output?.message, output, input]);
-        if (sid && text) injectPointers(sid, text);
+        handlePrompt(sid, text);
       } catch {
         // best-effort
       }
@@ -390,6 +494,7 @@ export const MaeumPracticePlugin = async () => {
         tool: input?.tool,
         sessionID: input?.sessionID,
         id: input?.callID,
+        args: input?.args,
         status: undefined,
         result: { title: output?.title, output: output?.output, metadata: output?.metadata },
       });
