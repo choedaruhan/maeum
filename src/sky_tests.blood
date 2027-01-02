@@ -1,0 +1,42 @@
+namespace maeum.sky
+
+priv fn fixture_index() -> str {
+    r#"{"catalog_fingerprint":"0000000000000000","generated_at":1,"schema_version":1,"tokenizer_version":"byeol-0.7.2-oracle","skills":[{"id":"a-skill","name":"A","description":"demo","hidden":false,"path":"/Users/x/.agents/skills/a-skill/SKILL.md","id_tokens":["a","skill"],"name_tokens":["a"],"alias_tokens":[],"desc_tokens":["demo"],"desc_lower":"demo","desc_token_count":1},{"id":"b-skill","name":"B","description":"other","hidden":false,"path":"/Users/x/.claude/skills/b-skill/SKILL.md","id_tokens":["b","skill"],"name_tokens":["b"],"alias_tokens":[],"desc_tokens":["other"],"desc_lower":"other","desc_token_count":1}]}"#
+}
+
+test "sky_summarizes_groups_bridges_and_health" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/cache")?
+        std.sys.Fs.make_dir_all("/s/state")?
+        std.sys.Fs.make_dir_all("/s/telemetry")?
+        std.sys.Fs.make_dir_all("/s/eval")?
+        std.sys.write_text("/s/cache/skills.idx", fixture_index())?
+        let _ = maeum.memory.store("/s", "seed one", "body", "learn", 1)?
+        let links = std.text.join([
+            "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_0001\",\"skill_id\":\"a-skill\",\"helped\":2,\"exposed\":3,\"updated_at\":90}",
+            "{\"op\":\"link\",\"kind\":\"avoid_for\",\"seed_id\":\"s_0001\",\"skill_id\":\"b-skill\",\"hurt\":1,\"exposed\":1,\"updated_at\":90}",
+            "{\"op\":\"link\",\"kind\":\"co_used\",\"skill_a\":\"a-skill\",\"skill_b\":\"b-skill\",\"helped\":1,\"exposed\":2,\"updated_at\":90}",
+        ], "\n")
+        std.sys.write_text("/s/state/constellation.jsonl", "${links}\n")?
+        std.sys.write_text("/s/telemetry/telemetry.jsonl", "{\"ts\":90,\"ev\":\"star_opened\",\"sid\":\"s1\",\"id\":\"a-skill\",\"via\":\"open\"}\n")?
+        let rejected = std.text.join([
+            "{\"id\":\"r1\",\"reason\":\"a\"}",
+            "{\"id\":\"r2\",\"reason\":\"b\"}",
+            "{\"id\":\"r3\",\"reason\":\"c\"}",
+            "{\"id\":\"r4\",\"reason\":\"d\"}",
+        ], "\n")
+        std.sys.write_text("/s/eval/rejected.jsonl", "${rejected}\n")?
+
+        let sky = maeum.sky.build("/s", 100)?
+        assert sky.groups.len() == 2
+        assert sky.groups[0].name == ".agents/skills"
+        assert sky.groups[0].skills == 1
+        assert sky.groups[0].recent_uses == 1
+        assert sky.bridges.len() == 3
+        assert sky.bridges[0].label == "seed:s_0001 → skill:a-skill"
+        assert sky.bridges[0].helped == 2
+        assert sky.health.active_seeds == 1
+        assert sky.health.recent_rejected.len() == 3
+        assert sky.health.recent_rejected[0] == "r2: b"
+    }
+}

@@ -1,0 +1,39 @@
+namespace maeum.joint
+
+priv fn fixture_index() -> str {
+    r#"{"catalog_fingerprint":"0000000000000000","generated_at":1,"schema_version":1,"tokenizer_version":"byeol-0.7.2-oracle","skills":[{"id":"demo","name":"Demo","description":"dark mode colors","hidden":false,"path":"/skills/demo/SKILL.md","id_tokens":["demo"],"name_tokens":["demo"],"alias_tokens":[],"desc_tokens":["dark","mode","colors"],"desc_lower":"dark mode colors","desc_token_count":3}]}"#
+}
+
+test "joint_case_checks_skills_cautions_and_forbidden" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/cache")?
+        std.sys.Fs.make_dir_all("/s/state")?
+        std.sys.write_text("/s/cache/skills.idx", fixture_index())?
+        let _ = maeum.memory.store("/s", "다크모드 색상", "대비 메모", "learn", 0)?
+
+        let base = maeum.joint.JointCase {
+            id: "J1".clone(),
+            query_en: "dark mode colors".clone(),
+            query_ko: "다크모드 색상".clone(),
+            expect_skills: ["demo".clone()].to_vec(),
+            caution_seeds: ["s_0001".clone()].to_vec(),
+            forbidden_seeds: ["s_9999".clone()].to_vec(),
+        }
+        let ok = maeum.joint.run_case("/s", base.clone(), 100)?
+        assert ok.passed
+        assert ok.stars == ["demo".clone()].to_vec()
+        assert ok.routes == ["s_0001".clone()].to_vec()
+
+        let bad = maeum.joint.JointCase {
+            id: "J2".clone(),
+            query_en: "dark mode colors".clone(),
+            query_ko: "다크모드 색상".clone(),
+            expect_skills: ["demo".clone()].to_vec(),
+            caution_seeds: Vec.new(),
+            forbidden_seeds: ["s_0001".clone()].to_vec(),
+        }
+        let polluted = maeum.joint.run_case("/s", bad, 100)?
+        assert !polluted.passed
+        assert polluted.reason == "forbidden"
+    }
+}

@@ -1,0 +1,229 @@
+namespace maeum.sky
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct SkyGroup {
+    pub name: str,
+    pub skills: u64,
+    pub recent_uses: u64,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct SkyBridge {
+    pub label: str,
+    pub helped: u64,
+    pub exposed: u64,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct SkyHealth {
+    pub active_seeds: u64,
+    pub staging_seeds: u64,
+    pub needs_recheck: u64,
+    pub recent_rejected: Vec<str>,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct Sky {
+    pub groups: Vec<SkyGroup>,
+    pub bridges: Vec<SkyBridge>,
+    pub health: SkyHealth,
+}
+
+priv fn source_label(path: str) -> str {
+    if path.contains("/.agents/skills/") { return ".agents/skills".clone() }
+    if path.contains("/.claude/skills/") { return ".claude/skills".clone() }
+    if path.contains("/.config/opencode/skills/") { return "opencode/skills".clone() }
+    if path.contains("/.config/opencode/") { return "opencode".clone() }
+    "other".clone()
+}
+
+priv fn read_opt(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch { _ => "".clone() }
+}
+
+priv fn is_recent(ts: u64, now_ns: u64) -> bool {
+    if ts == 0 { return true }
+    if now_ns < ts { return false }
+    now_ns - ts <= 30 * 86_400_000_000_000
+}
+
+priv fn recent_star_uses(state: str, now_ns: u64) -> Vec<(str, u64)> needs { std.sys.Fs } {
+    let out: Vec<(str, u64)> = Vec.new()
+    let text = read_opt(std.path.join(state, "telemetry/telemetry.jsonl"))
+    for line in text.lines() {
+        if line.trim().len() == 0 { continue }
+        let v = match maeum.jsonutil.parse(line.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        if (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "ev")) ?? "") != "star_opened" { continue }
+        let ts = maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "ts")) ?? 0
+        if !is_recent(ts, now_ns) { continue }
+        let id = maeum.jsonutil.as_str(maeum.jsonutil.field(v, "id")) ?? ""
+        if id.len() == 0 { continue }
+        let found = false
+        let i: u64 = 0
+        while i < out.len() {
+            let pair = out[i]
+            if pair.0 == id {
+                out[i] = (pair.0.clone(), pair.1 + 1)
+                found = true
+            }
+            i += 1
+        }
+        if !found { out.push((id.clone(), 1)) }
+    }
+    out
+}
+
+priv fn bump_group(groups: Vec<(str, u64)>, name: str) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = Vec.new()
+    let found = false
+    for g in groups {
+        if !found && g.0 == name {
+            out.push((g.0.clone(), g.1 + 1))
+            found = true
+        } else {
+            out.push((g.0.clone(), g.1))
+        }
+    }
+    if !found { out.push((name.clone(), 1)) }
+    out
+}
+
+priv fn find_group(groups: Vec<(str, u64)>, name: str) -> u64 {
+    for g in groups {
+        if g.0 == name { return g.1 }
+    }
+    0
+}
+
+priv fn link_label(link: maeum.constellation.ActiveLink) -> str {
+    if link.kind == "helped_by" { return "seed:${link.seed_id} → skill:${link.skill_id}" }
+    if link.kind == "avoid_for" { return "seed:${link.seed_id} ⇢ skill:${link.skill_id} (회피)" }
+    if link.kind == "co_used" { return "skill:${link.skill_a} ↔ skill:${link.skill_b}" }
+    link.kind.clone()
+}
+
+pub fn build(state: str, now_ns: u64) -> Sky needs { std.sys.Fs } fails { std.sys.IoError } {
+    let usage = recent_star_uses(state, now_ns)
+
+    let group_counts: Vec<(str, u64)> = Vec.new()
+    let recent_counts: Vec<(str, u64)> = Vec.new()
+    let loaded: Result<maeum.catalog.Catalog, str> = try { maeum.catalog.load_index(state)? } catch {
+        std.sys.IoError { .. } => .Err("io".clone()),
+    }
+    match loaded {
+        .Ok(catalog) => {
+            for s in catalog.skills {
+                let label = source_label(s.path.clone())
+                group_counts = bump_group(group_counts, label.clone())
+                let uses: u64 = 0
+                for u in usage.clone() {
+                    if u.0 == s.id { uses += u.1 }
+                }
+                if uses > 0 {
+                    let prev = find_group(recent_counts.clone(), label.clone())
+                    if prev == 0 {
+                        recent_counts.push((label.clone(), uses))
+                    } else {
+                        let out: Vec<(str, u64)> = Vec.new()
+                        for g in recent_counts.clone() {
+                            if g.0 == label { out.push((g.0.clone(), g.1 + uses)) }
+                            else { out.push((g.0.clone(), g.1)) }
+                        }
+                        recent_counts = out
+                    }
+                }
+            }
+        }
+        .Err(_) => {}
+    }
+    // sort groups by skills desc then name asc (simple insertion)
+    let groups: Vec<SkyGroup> = Vec.new()
+    let remain: Vec<(str, u64)> = Vec.new()
+    for g in group_counts.clone() { remain.push((g.0.clone(), g.1)) }
+    let limit: u64 = if remain.len() > 8 { 8 } else { remain.len() }
+    while groups.len() < limit {
+        let best_idx: u64 = 0
+        let i: u64 = 1
+        while i < remain.len() {
+            let bi = remain[best_idx]
+            let ci = remain[i]
+            if ci.1 > bi.1 || (ci.1 == bi.1 && ci.0 < bi.0) { best_idx = i }
+            i += 1
+        }
+        let pick = remain[best_idx]
+        groups.push(SkyGroup { name: pick.0.clone(), skills: pick.1, recent_uses: find_group(recent_counts.clone(), pick.0.clone()) })
+        let next: Vec<(str, u64)> = Vec.new()
+        let j: u64 = 0
+        while j < remain.len() {
+            if j != best_idx { let r = remain[j]; next.push((r.0.clone(), r.1)) }
+            j += 1
+        }
+        remain = next
+    }
+
+    let active = maeum.constellation.active_links(state)?
+    let bridges: Vec<SkyBridge> = Vec.new()
+    let avail: Vec<maeum.constellation.ActiveLink> = Vec.new()
+    for l in active.clone() { avail.push(l.clone()) }
+    let blim: u64 = if avail.len() > 10 { 10 } else { avail.len() }
+    while bridges.len() < blim {
+        let best: u64 = 0
+        let i: u64 = 1
+        while i < avail.len() {
+            let b = avail[best]
+            let c = avail[i]
+            let sb = if b.kind == "avoid_for" { b.hurt } else { b.helped }
+            let sc = if c.kind == "avoid_for" { c.hurt } else { c.helped }
+            if sc > sb || (sc == sb && link_label(c.clone()) < link_label(b.clone())) { best = i }
+            i += 1
+        }
+        let pick = avail[best]
+        bridges.push(SkyBridge { label: link_label(pick.clone()), helped: if pick.kind == "avoid_for" { pick.hurt } else { pick.helped }, exposed: pick.exposed })
+        let next: Vec<maeum.constellation.ActiveLink> = Vec.new()
+        let j: u64 = 0
+        while j < avail.len() {
+            if j != best { let r = avail[j]; next.push(r.clone()) }
+            j += 1
+        }
+        avail = next
+    }
+
+    let seeds = maeum.memory.load_all(state)?
+    let staged = maeum.staging.load_staged(state) catch { _ => Vec.new() }
+    let needs: u64 = 0
+    let rejected_text = read_opt(std.path.join(state, "eval/rejected.jsonl"))
+    let rl = rejected_text.lines()
+    let recent_rejected: Vec<str> = Vec.new()
+    if rl.len() > 0 {
+        let start: u64 = if rl.len() > 3 { rl.len() - 3 } else { 0 }
+        let k: u64 = start
+        while k < rl.len() {
+            let line = rl[k]
+            if line.trim().len() > 0 {
+                let v = maeum.jsonutil.parse(line.clone())
+                match v {
+                    .Some(x) => {
+                        let id = maeum.jsonutil.as_str(maeum.jsonutil.field(x.clone(), "id")) ?? "?"
+                        let reason = maeum.jsonutil.as_str(maeum.jsonutil.field(x, "reason")) ?? "?"
+                        recent_rejected.push("${id}: ${reason}")
+                    }
+                    .None => {}
+                }
+            }
+            k += 1
+        }
+    }
+    Sky {
+        groups,
+        bridges,
+        health: SkyHealth {
+            active_seeds: seeds.len(),
+            staging_seeds: staged.len(),
+            needs_recheck: needs,
+            recent_rejected,
+        },
+    }
+}

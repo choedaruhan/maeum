@@ -101,6 +101,9 @@ blood build -o maeum
 - `src/brief.blood` — 고정 routes/stars 슬롯 조합과 `<maeum_context>` 포인터 블록 생성.
 - `src/constellation.blood` — 씨앗↔스킬 `helped_by` 근거와 `via` 표기.
 - `src/voyage.blood` — 항해 결과 해석과 `voyage.jsonl` 기록.
+- `src/stats.blood` — 텔레메트리·항해 요약(`maeum stats`).
+- `src/sky.blood` — 별 분포·굳어진 항로·기억 건강도 조망(`maeum sky`).
+- `src/joint.blood` — 통합 시나리오 평가(`maeum joint-eval`).
 
 ## Commands
 
@@ -121,6 +124,8 @@ maeum read <id> [--json]
 maeum brief "<query>" [--json | --format prompt] [--sid ID]
 maeum find --skills "<english keywords>" [--limit N] [--json] [--sid ID]
 maeum stats [--json]
+maeum sky [--json]
+maeum joint-eval [--file eval/joint-20.json] [--json]
 maeum open <skill:ID|seed:ID> [--json] [--sid ID]
 maeum index [--check] [--byeol PATH]
 maeum trust --list

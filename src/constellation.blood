@@ -60,3 +60,375 @@ pub fn helped_by(state: str, seed_id: str, skill_id: str) -> Option<Evidence> ne
     let text = std.sys.Fs.read_text(path) catch { _ => return .None }
     parse_evidence_text(text, seed_id, skill_id)
 }
+
+pub const PROBATION_NS: u64 = 14 * 86_400_000_000_000
+pub const EXPOSURE_LIMIT: u64 = 5
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct StagedLink {
+    pub kind: str,
+    pub seed_id: str = "",
+    pub skill_id: str = "",
+    pub skill_a: str = "",
+    pub skill_b: str = "",
+    pub exposed: u64 = 0,
+    pub helped: u64 = 0,
+    pub hurt: u64 = 0,
+    pub opened: u64 = 0,
+    pub created_at: u64 = 0,
+    pub expires_at: u64 = 0,
+    pub state: str = "probation",
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct ActiveLink {
+    pub kind: str,
+    pub seed_id: str = "",
+    pub skill_id: str = "",
+    pub skill_a: str = "",
+    pub skill_b: str = "",
+    pub helped: u64 = 0,
+    pub exposed: u64 = 0,
+    pub hurt: u64 = 0,
+}
+
+@derive(std.Json)
+priv struct ActiveLine {
+    pub op: str,
+    pub kind: str,
+    pub seed_id: str = "",
+    pub skill_id: str = "",
+    pub skill_a: str = "",
+    pub skill_b: str = "",
+    pub helped: u64 = 0,
+    pub exposed: u64 = 0,
+    pub hurt: u64 = 0,
+    pub updated_at: u64 = 0,
+}
+
+@derive(std.Json)
+priv struct RejectedRec {
+    pub ts: u64,
+    pub kind: str,
+    pub id: str,
+    pub verdict: str,
+    pub reason: str,
+}
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct SleepSummary {
+    pub ingested: u64,
+    pub promoted: u64,
+    pub rejected: u64,
+}
+
+pub fn staging_path(state: str) -> str {
+    std.path.join(state, "state/constellation_staging.jsonl")
+}
+
+pub fn active_path(state: str) -> str {
+    std.path.join(state, "state/constellation.jsonl")
+}
+
+pub fn cursor_path(state: str) -> str {
+    std.path.join(state, "state/constellation_cursor")
+}
+
+priv fn read_opt(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch { _ => "".clone() }
+}
+
+priv fn ensure_parent_dir(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent_opt: Option<str> = try std.path.parent(path)
+    match parent_opt {
+        .Some(p) => std.sys.Fs.make_dir_all(p)?,
+        .None => {}
+    }
+}
+
+priv fn append_line(path: str, line: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    ensure_parent_dir(path)?
+    let cur = read_opt(path)
+    let out = cur.clone()
+    out.push(line)
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+priv fn has_str(xs: Vec<str>, x: str) -> bool {
+    for s in xs {
+        if s == x { return true }
+    }
+    false
+}
+
+priv fn add_unique(xs: Vec<str>, x: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for s in xs {
+        out.push(s.clone())
+    }
+    if x.len() > 0 && !has_str(out.clone(), x) { out.push(x.clone()) }
+    out
+}
+
+pub fn parse_staged(text: str) -> Vec<StagedLink> {
+    let out: Vec<StagedLink> = Vec.new()
+    for line in text.lines() {
+        if line.trim().len() == 0 { continue }
+        let v = match maeum.jsonutil.parse(line.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let kind = maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "kind")) ?? ""
+        if kind.len() == 0 { continue }
+        out.push(StagedLink {
+            kind,
+            seed_id: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "seed_id")) ?? "",
+            skill_id: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_id")) ?? "",
+            skill_a: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_a")) ?? "",
+            skill_b: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_b")) ?? "",
+            exposed: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "exposed")) ?? 0,
+            helped: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "helped")) ?? 0,
+            hurt: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "hurt")) ?? 0,
+            opened: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "opened")) ?? 0,
+            created_at: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "created_at")) ?? 0,
+            expires_at: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "expires_at")) ?? 0,
+            state: maeum.jsonutil.as_str(maeum.jsonutil.field(v, "state")) ?? "probation",
+        })
+    }
+    out
+}
+
+priv fn load_staged(state: str) -> Vec<StagedLink> needs { std.sys.Fs } {
+    parse_staged(read_opt(staging_path(state)))
+}
+
+priv fn write_staged(state: str, list: Vec<StagedLink>) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = ""
+    for s in list {
+        out.push(std.json.encode<StagedLink>(s))
+        out.push("\n")
+    }
+    ensure_parent_dir(staging_path(state))?
+    std.sys.Fs.write_atomic(staging_path(state), std.bytes.of_str(out))?
+}
+
+priv fn upsert_link(staged: Vec<StagedLink>, kind: str, seed_id: str, skill_id: str, skill_a: str, skill_b: str, add_exposed: u64, add_helped: u64, add_hurt: u64, now_ns: u64) -> Vec<StagedLink> {
+    let out: Vec<StagedLink> = Vec.new()
+    let found = false
+    for s in staged {
+        if !found && s.kind == kind && s.seed_id == seed_id && s.skill_id == skill_id && s.skill_a == skill_a && s.skill_b == skill_b {
+            out.push(StagedLink {
+                kind: s.kind.clone(),
+                seed_id: s.seed_id.clone(),
+                skill_id: s.skill_id.clone(),
+                skill_a: s.skill_a.clone(),
+                skill_b: s.skill_b.clone(),
+                exposed: s.exposed + add_exposed,
+                helped: s.helped + add_helped,
+                hurt: s.hurt + add_hurt,
+                opened: s.opened + 1,
+                created_at: s.created_at,
+                expires_at: s.expires_at,
+                state: s.state.clone(),
+            })
+            found = true
+        } else {
+            out.push(s.clone())
+        }
+    }
+    if !found {
+        out.push(StagedLink {
+            kind: kind.clone(),
+            seed_id: seed_id.clone(),
+            skill_id: skill_id.clone(),
+            skill_a: skill_a.clone(),
+            skill_b: skill_b.clone(),
+            exposed: add_exposed,
+            helped: add_helped,
+            hurt: add_hurt,
+            opened: 1,
+            created_at: now_ns,
+            expires_at: now_ns + PROBATION_NS,
+            state: "probation".clone(),
+        })
+    }
+    out
+}
+
+pub fn ingest_voyages(state: str, now_ns: u64) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(state, "telemetry/voyage.jsonl")
+    let text = read_opt(path)
+    if text.len() == 0 { return 0 }
+    let lines = text.lines()
+    let cursor_text = read_opt(cursor_path(state))
+    let cursor_opt: Option<u64> = try std.num.parse_u64(cursor_text.trim())
+    let cursor: u64 = match cursor_opt {
+        .Some(v) => if v <= lines.len() { v } else { 0 },
+        .None => 0,
+    }
+    let staged = load_staged(state)
+    let added: u64 = 0
+    let li: u64 = cursor
+    while li < lines.len() {
+        let line = lines[li]
+        li += 1
+        if line.trim().len() == 0 { continue }
+        let dec: Result<maeum.voyage.VoyageLine, std.json.Bad> = try std.json.decode<maeum.voyage.VoyageLine>(line)
+        let vl = match dec {
+            .Ok(v) => v,
+            .Err(_) => continue,
+        }
+        if vl.outcome != "helped" && vl.outcome != "hurt" { continue }
+        let routes: Vec<str> = Vec.new()
+        for r in vl.routes.clone() { routes = add_unique(routes, r.clone()) }
+        let opened_skills: Vec<str> = Vec.new()
+        let opened_seeds: Vec<str> = Vec.new()
+        for o in vl.opened.clone() {
+            if o.kind == "skill" { opened_skills = add_unique(opened_skills, o.id.clone()) }
+            else if o.kind == "seed" { opened_seeds = add_unique(opened_seeds, o.id.clone()) }
+        }
+        if vl.outcome == "helped" {
+            for r in routes.clone() {
+                for s in opened_skills.clone() {
+                    staged = upsert_link(staged, "helped_by", r.clone(), s.clone(), "", "", 1, 1, 0, now_ns)
+                    added += 1
+                }
+            }
+            for sd in opened_seeds.clone() {
+                for s in opened_skills.clone() {
+                    staged = upsert_link(staged, "helped_by", sd.clone(), s.clone(), "", "", 1, 1, 0, now_ns)
+                    added += 1
+                }
+            }
+            let a: u64 = 0
+            while a < opened_skills.len() {
+                let b: u64 = a + 1
+                while b < opened_skills.len() {
+                    let p = opened_skills[a].clone()
+                    let q = opened_skills[b].clone()
+                    if p < q {
+                        staged = upsert_link(staged, "co_used", "", "", p, q, 1, 1, 0, now_ns)
+                    } else {
+                        staged = upsert_link(staged, "co_used", "", "", q, p, 1, 1, 0, now_ns)
+                    }
+                    added += 1
+                    b += 1
+                }
+                a += 1
+            }
+        } else if vl.outcome == "hurt" {
+            for r in routes.clone() {
+                for s in opened_skills.clone() {
+                    staged = upsert_link(staged, "avoid_for", r.clone(), s.clone(), "", "", 1, 0, 1, now_ns)
+                    added += 1
+                }
+            }
+        }
+    }
+    if added > 0 {
+        write_staged(state, staged.clone())?
+    }
+    ensure_parent_dir(cursor_path(state))?
+    std.sys.Fs.write_atomic(cursor_path(state), std.bytes.of_str("${lines.len()}"))?
+    added
+}
+
+priv fn staged_key(s: StagedLink) -> str {
+    "${s.kind}:${s.seed_id}:${s.skill_id}:${s.skill_a}:${s.skill_b}"
+}
+
+pub fn sleep_cycle(state: str, now_ns: u64) -> SleepSummary needs { std.sys.Fs } fails { std.sys.IoError } {
+    let ingested = ingest_voyages(state, now_ns)?
+    let staged = load_staged(state)
+    let keep: Vec<StagedLink> = Vec.new()
+    let promoted: u64 = 0
+    let rejected: u64 = 0
+    for s in staged {
+        if s.state != "probation" {
+            keep.push(s.clone())
+            continue
+        }
+        let mature = now_ns >= s.expires_at || s.exposed >= EXPOSURE_LIMIT
+        if !mature {
+            keep.push(s.clone())
+            continue
+        }
+        let positive = if s.kind == "avoid_for" { s.hurt >= 1 } else { s.helped >= 1 }
+        if s.opened >= 1 && positive {
+            let line = ActiveLine {
+                op: "link".clone(),
+                kind: s.kind.clone(),
+                seed_id: s.seed_id.clone(),
+                skill_id: s.skill_id.clone(),
+                skill_a: s.skill_a.clone(),
+                skill_b: s.skill_b.clone(),
+                helped: s.helped,
+                exposed: s.exposed,
+                hurt: s.hurt,
+                updated_at: now_ns,
+            }
+            append_line(active_path(state), std.json.encode<ActiveLine>(line))?
+            promoted += 1
+        } else {
+            let rec = RejectedRec {
+                ts: now_ns,
+                kind: "constellation".clone(),
+                id: staged_key(s.clone()),
+                verdict: "rejected".clone(),
+                reason: "probation_unused".clone(),
+            }
+            append_line(std.path.join(state, "eval/rejected.jsonl"), std.json.encode<RejectedRec>(rec))?
+            rejected += 1
+        }
+    }
+    write_staged(state, keep)?
+    SleepSummary { ingested, promoted, rejected }
+}
+
+pub fn active_links(state: str) -> Vec<ActiveLink> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = read_opt(active_path(state))
+    let out: Vec<ActiveLink> = Vec.new()
+    for line in text.lines() {
+        if line.trim().len() == 0 { continue }
+        let v = match maeum.jsonutil.parse(line.clone()) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let op = maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "op")) ?? ""
+        let kind = maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "kind")) ?? ""
+        if kind.len() == 0 { continue }
+        let item = ActiveLink {
+            kind: kind.clone(),
+            seed_id: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "seed_id")) ?? "",
+            skill_id: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_id")) ?? "",
+            skill_a: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_a")) ?? "",
+            skill_b: maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_b")) ?? "",
+            helped: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "helped")) ?? 0,
+            exposed: maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "exposed")) ?? 0,
+            hurt: maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "hurt")) ?? 0,
+        }
+        if op == "link" {
+            let replaced = false
+            let i: u64 = 0
+            while i < out.len() {
+                let x = out[i]
+                if x.kind == item.kind && x.seed_id == item.seed_id && x.skill_id == item.skill_id && x.skill_a == item.skill_a && x.skill_b == item.skill_b {
+                    out[i] = item.clone()
+                    replaced = true
+                }
+                i += 1
+            }
+            if !replaced { out.push(item.clone()) }
+        } else if op == "archive" {
+            let keep: Vec<ActiveLink> = Vec.new()
+            for x in out.clone() {
+                if !(x.kind == item.kind && x.seed_id == item.seed_id && x.skill_id == item.skill_id && x.skill_a == item.skill_a && x.skill_b == item.skill_b) {
+                    keep.push(x.clone())
+                }
+            }
+            out = keep
+        }
+    }
+    out
+}

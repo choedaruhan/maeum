@@ -50,3 +50,63 @@ test "evidence_folds_latest_link_and_archive_order" {
         .Some(_) => assert false,
     }
 }
+
+test "voyage_ingest_and_sleep_promote_probation_links" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/telemetry")?
+        let voyages = std.text.join([
+            "{\"sid\":\"s1\",\"started_at\":1,\"ended_at\":2,\"routes\":[\"s_0001\"],\"stars\":[\"demo\"],\"opened\":[{\"kind\":\"skill\",\"id\":\"demo\",\"via\":\"open\"}],\"tool_ok\":2,\"tool_failed\":0,\"correction_cue\":null,\"outcome\":\"helped\"}",
+            "{\"sid\":\"s2\",\"started_at\":3,\"ended_at\":4,\"routes\":[\"s_0002\"],\"stars\":[\"bad\"],\"opened\":[{\"kind\":\"skill\",\"id\":\"bad\",\"via\":\"open\"}],\"tool_ok\":0,\"tool_failed\":1,\"correction_cue\":null,\"outcome\":\"hurt\"}",
+        ], "\n")
+        std.sys.write_text("/s/telemetry/voyage.jsonl", "${voyages}\n")?
+
+        assert maeum.constellation.ingest_voyages("/s", 100)? == 2
+        assert maeum.constellation.ingest_voyages("/s", 101)? == 0
+        let staged = maeum.constellation.parse_staged(std.sys.Fs.read_text("/s/state/constellation_staging.jsonl")?)
+        assert staged.len() == 2
+        let helped_seen = false
+        let hurt_seen = false
+        for s in staged {
+            if s.kind == "helped_by" && s.seed_id == "s_0001" && s.skill_id == "demo" {
+                assert s.helped == 1
+                assert s.exposed == 1
+                assert s.opened == 1
+                helped_seen = true
+            }
+            if s.kind == "avoid_for" && s.seed_id == "s_0002" && s.skill_id == "bad" {
+                assert s.hurt == 1
+                assert s.opened == 1
+                hurt_seen = true
+            }
+        }
+        assert helped_seen && hurt_seen
+
+        let early = maeum.constellation.sleep_cycle("/s", 100)?
+        assert early.promoted == 0
+        assert early.rejected == 0
+
+        let done = maeum.constellation.sleep_cycle("/s", 100 + maeum.constellation.PROBATION_NS)?
+        assert done.promoted == 2
+        assert done.rejected == 0
+        let links = maeum.constellation.active_links("/s")?
+        assert links.len() == 2
+        let ev = maeum.constellation.helped_by("/s", "s_0001", "demo")?
+        match ev {
+            .Some(x) => assert x == maeum.constellation.Evidence { helped: 1, exposed: 1 },
+            .None => assert false,
+        }
+        assert maeum.constellation.parse_staged(std.sys.Fs.read_text("/s/state/constellation_staging.jsonl")?).len() == 0
+    }
+}
+
+test "sleep_rejects_unproven_probation_link" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/state")?
+        std.sys.write_text("/s/state/constellation_staging.jsonl", "{\"kind\":\"helped_by\",\"seed_id\":\"s_1\",\"skill_id\":\"sk\",\"exposed\":2,\"helped\":0,\"hurt\":0,\"opened\":0,\"created_at\":0,\"expires_at\":10,\"state\":\"probation\"}\n")?
+        let done = maeum.constellation.sleep_cycle("/s", 20)?
+        assert done.promoted == 0
+        assert done.rejected == 1
+        assert maeum.constellation.active_links("/s")?.len() == 0
+        assert std.sys.Fs.exists("/s/eval/rejected.jsonl") catch { _ => false }
+    }
+}

@@ -1,0 +1,263 @@
+[
+  {
+    "id": "J01",
+    "query_en": "web page blank white screen suddenly",
+    "query_ko": "웹페이지가 갑자기 하얀 화면으로 나와요",
+    "expect_skills": [
+      "debugging-and-error-recovery",
+      "diagnosing-bugs",
+      "frontend-ui-engineering"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J02",
+    "query_en": "login keeps crashing kicked out session failure",
+    "query_ko": "로그인하면 계속 튕기고 세션이 끊겨요",
+    "expect_skills": [
+      "diagnosing-bugs",
+      "debugging-and-error-recovery",
+      "security-and-hardening"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J03",
+    "query_en": "memory usage keeps growing leak",
+    "query_ko": "메모리 사용량이 계속 늘어나요",
+    "expect_skills": [
+      "performance-optimization",
+      "diagnosing-bugs"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J04",
+    "query_en": "code too complex simplify refactor",
+    "query_ko": "코드가 너무 복잡해요 리팩터링해줘",
+    "expect_skills": [
+      "code-simplification",
+      "codebase-design"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J05",
+    "query_en": "squash multiple commits into one rebase",
+    "query_ko": "여러 커밋을 하나로 squash해줘",
+    "expect_skills": [
+      "git-workflow-and-versioning"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J06",
+    "query_en": "button looks ugly redesign ui polish",
+    "query_ko": "버튼이 너무 못생겼어요 UI 다듬어줘",
+    "expect_skills": [
+      "impeccable",
+      "ui-ux-pro-max",
+      "frontend-ui-engineering"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J07",
+    "query_en": "dark mode colors wrong theme contrast",
+    "query_ko": "다크모드 색상 대비가 이상해요",
+    "expect_skills": [
+      "impeccable",
+      "ui-ux-pro-max",
+      "design-system"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J08",
+    "query_en": "smooth scroll animation motion",
+    "query_ko": "부드러운 스크롤 애니메이션",
+    "expect_skills": [
+      "animate",
+      "gestures",
+      "choreograph"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J09",
+    "query_en": "layout shift content jumps on load",
+    "query_ko": "로딩할 때 레이아웃이 덜컥거려요",
+    "expect_skills": [
+      "fix-layout-shift",
+      "animation-performance"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J10",
+    "query_en": "landing page looks generic AI generated redesign",
+    "query_ko": "랜딩페이지가 AI 티 나요 다시 디자인해줘",
+    "expect_skills": [
+      "design-taste-frontend",
+      "impeccable"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J11",
+    "query_en": "create official document docx with logo",
+    "query_ko": "로고 넣은 공식 워드 문서 만들어줘",
+    "expect_skills": [
+      "docx"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J12",
+    "query_en": "create presentation slide deck pptx",
+    "query_ko": "발표용 PPT 슬라이드 만들어줘",
+    "expect_skills": [
+      "pptx"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J13",
+    "query_en": "proofread awkward sentence",
+    "query_ko": "어색한 문장 교정해줘",
+    "expect_skills": [
+      "copy-editing",
+      "writing-guidelines"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J14",
+    "query_en": "summarize meeting notes",
+    "query_ko": "회의록 요약해줘",
+    "expect_skills": [
+      "doc-coauthoring",
+      "writing-guidelines"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J15",
+    "query_en": "convert csv to xlsx spreadsheet",
+    "query_ko": "CSV를 XLSX 스프레드시트로 변환해줘",
+    "expect_skills": [
+      "xlsx"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J16",
+    "query_en": "community reaction this week summary reddit",
+    "query_ko": "이번 주 레딧 커뮤니티 반응 요약해줘",
+    "expect_skills": [
+      "last30days"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J17",
+    "query_en": "prior work literature review methodology research",
+    "query_ko": "선행연구 문헌 리뷰 방법론 조사해줘",
+    "expect_skills": [
+      "literature-review",
+      "paper-lookup",
+      "research-lookup"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J18",
+    "query_en": "doi citation metadata lookup",
+    "query_ko": "DOI 인용 메타데이터 찾아줘",
+    "expect_skills": [
+      "paper-lookup",
+      "citation-management"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J19",
+    "query_en": "search zotero library references",
+    "query_ko": "Zotero 라이브러리에서 참고문헌 검색해줘",
+    "expect_skills": [
+      "pyzotero"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  },
+  {
+    "id": "J20",
+    "query_en": "summarize multiple pdf documents extract text",
+    "query_ko": "PDF 문서 여러 개에서 텍스트 추출해 요약해줘",
+    "expect_skills": [
+      "liteparse",
+      "markitdown",
+      "pdf"
+    ],
+    "caution_seeds": [],
+    "forbidden_seeds": [
+      "s_0125"
+    ]
+  }
+]

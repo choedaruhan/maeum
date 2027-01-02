@@ -829,6 +829,7 @@ pub fn sleep_with_direct(state: str, p: maeum.policy.Policy, direct: bool) -> Ou
     }
     let _sf = store_response_seeds(state, p, seeds, "sleep", now, direct)?
     let _stg = maeum.staging.check_all(state, true, now)?
+    let _cst = maeum.constellation.sleep_cycle(state, now)?
     let r = rec
     r.status = .Done
     r.updated_at = std.sys.Clock.now()
