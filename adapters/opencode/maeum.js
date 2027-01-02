@@ -122,7 +122,7 @@ let lastHandledPrompt = null;
 const PROMPT_DEDUPE_WINDOW_MS = 750;
 
 const CORRECTION_RE = /그\s*스킬\s*말고|틀렸|not that|wrong/i;
-const OPEN_RE = /\bmaeum\s+(?:open|read)\s+((?:skill:|seed:)?[A-Za-z0-9_:.-]+)/g;
+const OPEN_RE = /\bmaeum\s+(?:open|read)\s+(?:(?:--sid\s+\S+|--json)\s+)*((?:skill:|seed:)?[A-Za-z0-9_][A-Za-z0-9_:.-]*)/g;
 
 function safeStringify(value) {
   if (value == null) return "";
@@ -190,6 +190,36 @@ function extractText(args) {
   return "";
 }
 
+function telemetryLines() {
+  try {
+    const p = path.join(STATE, "telemetry", "telemetry.jsonl");
+    return fs.readFileSync(p, "utf8").split("\n").filter((l) => l.trim());
+  } catch {
+    return [];
+  }
+}
+
+function mergeOpenedFromTelemetry(rec) {
+  try {
+    const offset = typeof rec.telemetry_offset === "number" ? rec.telemetry_offset : 0;
+    for (const line of telemetryLines().slice(offset)) {
+      try {
+        const ev = JSON.parse(line);
+        if (!ev || (ev.ev !== "star_opened" && ev.ev !== "seed_opened")) continue;
+        if (ev.sid !== rec.sid || typeof ev.id !== "string" || !ev.id) continue;
+        const kind = ev.ev === "star_opened" ? "skill" : "seed";
+        if (!rec.opened.some((o) => o.kind === kind && o.id === ev.id)) {
+          rec.opened.push({ kind, id: ev.id, via: typeof ev.via === "string" ? ev.via : "open" });
+        }
+      } catch {
+        // ignore malformed telemetry lines
+      }
+    }
+  } catch {
+    // telemetry merge is best-effort
+  }
+}
+
 function finishVoyage(sid, nextText) {
   try {
     if (!sid || !records.has(sid)) return;
@@ -197,6 +227,8 @@ function finishVoyage(sid, nextText) {
     records.delete(sid);
     rec.ended_at = Date.now() * 1e6;
     rec.correction_cue = CORRECTION_RE.test(String(nextText ?? "")) ? "matched" : null;
+    mergeOpenedFromTelemetry(rec);
+    delete rec.telemetry_offset;
     runMaeum(["voyage", "record", "--json", JSON.stringify(rec)], 1500);
   } catch {
     // voyage recording is best-effort
@@ -243,6 +275,7 @@ function injectBrief(sid, rawText) {
       tool_ok: 0,
       tool_failed: 0,
       correction_cue: null,
+      telemetry_offset: telemetryLines().length,
     });
     activeSid = sid;
   } catch {
