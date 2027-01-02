@@ -475,3 +475,41 @@ test "passive recall pointer includes requires and caution relation lines" {
         assert txt.contains("s_0001")
     }
 }
+
+test "trust_cli_lists_and_promotes" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/st", "One", "b", "learn", 0)?
+        let _ = maeum.memory.store("/st", "Two", "b", "learn", 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "trust", "--list"].to_vec()) == 0
+        let listed = std.sys.Stdio.Capture.stdout_text()?
+        assert listed.contains("[s_0001] external_skill One")
+        assert listed.contains("[s_0002] external_skill Two")
+        let p1 = listed.find("[s_0001]") catch { NotFound { .. } => 999 }
+        let p2 = listed.find("[s_0002]") catch { NotFound { .. } => 999 }
+        assert p1 < p2
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "trust", "s_0001", "user_authored"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "[s_0001] user_authored\n"
+        let raw = std.sys.Fs.read_text("/st/memory/seeds/s_0001.json")?
+        let v = maeum.jsonutil.parse(raw.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "trust")) ?? "") == "user_authored"
+        let seeded = maeum.memory.load_all("/st")?
+        assert seeded[0].trust == "user_authored"
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "trust", "s_0002", "--trust", "user_authored"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "[s_0002] user_authored\n"
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "trust", "--list"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("[s_0001] user_authored One")
+
+        assert maeum.cli.run(["maeum", "trust", "s_9999", "user_authored"].to_vec()) == 1
+        assert maeum.cli.run(["maeum", "trust", "s_0001", "bogus"].to_vec()) == 2
+        assert maeum.cli.run(["maeum", "trust", "s_0001", "agent_observed"].to_vec()) == 2
+    }
+}
