@@ -57,6 +57,12 @@ priv struct SkillOpenJson {
 }
 
 @derive(std.Json)
+priv struct VoyageResultJson {
+    sid: str,
+    outcome: str,
+}
+
+@derive(std.Json)
 priv struct StatusJson {
     harness: str,
     current_version: u64,
@@ -98,7 +104,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|brief|read|open|index|seeds|trust|eval|verify|staging> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|brief|read|open|index|seeds|trust|eval|verify|staging|voyage> [options]")
     2
 }
 
@@ -1474,6 +1480,48 @@ priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     0
 }
 
+priv fn run_voyage(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    if args.len() < 3 { return usage("voyage needs record") }
+    if args[2] != "record" { return usage("voyage needs record") }
+    let text_opt: Option<str> = .None
+    let i: u64 = 3
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            if i + 1 >= args.len() { return usage("--json needs a value") }
+            text_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else {
+            return usage("unknown argument: ${a}")
+        }
+    }
+    let text = match text_opt {
+        .Some(t) => t,
+        .None => return usage("voyage record needs --json <text>"),
+    }
+    let now = std.sys.Clock.now()
+    let r: Result<maeum.voyage.VoyageLine, str> = try { maeum.voyage.record_json(state, text, now)? } catch {
+        _ => .Err("io".clone()),
+    }
+    match r {
+        .Err(msg) => {
+            err("maeum: ${msg}")
+            1
+        }
+        .Ok(line) => {
+            let res = VoyageResultJson { sid: line.sid.clone(), outcome: line.outcome.clone() }
+            let out_text = std.json.encode<VoyageResultJson>(res)
+            out_text.push("\n")
+            out(out_text)
+            0
+        }
+    }
+}
+
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, maeum.thinker.Thinker } {
     if args.len() < 2 { return usage("missing command") }
     let cmd = args[1].clone()
@@ -1502,5 +1550,6 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if cmd == "eval" { return run_eval(args, state, p) }
     if cmd == "verify" { return run_verify(args, state, p) }
     if cmd == "staging" { return run_staging(args, state, p) }
+    if cmd == "voyage" { return run_voyage(args, state, p) }
     usage("unknown command: ${cmd}")
 }

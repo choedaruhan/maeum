@@ -1,0 +1,83 @@
+namespace maeum.voyage
+
+@derive(std.Json, std.Eq, std.Show)
+pub struct VoyageOpened {
+    pub kind: str,
+    pub id: str,
+    pub via: str = "",
+}
+
+@derive(std.Eq, std.Show, std.Json)
+pub struct VoyageInput {
+    pub sid: str,
+    pub started_at: u64,
+    pub ended_at: u64,
+    pub routes: Vec<str> = [],
+    pub stars: Vec<str> = [],
+    pub opened: Vec<VoyageOpened> = [],
+    pub tool_ok: u64 = 0,
+    pub tool_failed: u64 = 0,
+    pub correction_cue: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct VoyageLine {
+    pub sid: str,
+    pub started_at: u64,
+    pub ended_at: u64,
+    pub routes: Vec<str>,
+    pub stars: Vec<str>,
+    pub opened: Vec<VoyageOpened>,
+    pub tool_ok: u64,
+    pub tool_failed: u64,
+    pub correction_cue: Option<str>,
+    pub outcome: str,
+}
+
+pub fn outcome_of(opened_len: u64, tool_ok: u64, tool_failed: u64) -> str {
+    if opened_len == 0 { return "unused" }
+    if tool_ok >= 1 && tool_failed == 0 { return "helped" }
+    if tool_ok == 0 && tool_failed >= 1 { return "hurt" }
+    "neutral"
+}
+
+priv fn voyage_path(state: str) -> str {
+    std.path.join(state, "telemetry/voyage.jsonl")
+}
+
+priv fn append_line(state: str, line: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(state, "telemetry"))?
+    let path = voyage_path(state)
+    let cur = std.sys.Fs.read_text(path) catch { _ => "".clone() }
+    let out = cur.clone()
+    out.push(line)
+    out.push("\n")
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(out))?
+}
+
+pub fn record_json(state: str, text: str, now_ns: u64) -> Result<VoyageLine, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = now_ns
+    let inp: VoyageInput = std.json.decode<VoyageInput>(text) catch {
+        std.json.Bad { .. } => return .Err("bad_json".clone()),
+    }
+    if inp.sid.len() == 0 { return .Err("missing_sid".clone()) }
+    if inp.ended_at < inp.started_at { return .Err("bad_window".clone()) }
+    for o in inp.opened.clone() {
+        if o.kind != "seed" && o.kind != "skill" { return .Err("bad_kind".clone()) }
+    }
+    let line = VoyageLine {
+        sid: inp.sid.clone(),
+        started_at: inp.started_at,
+        ended_at: inp.ended_at,
+        routes: inp.routes.clone(),
+        stars: inp.stars.clone(),
+        opened: inp.opened.clone(),
+        tool_ok: inp.tool_ok,
+        tool_failed: inp.tool_failed,
+        correction_cue: inp.correction_cue.clone(),
+        outcome: outcome_of(inp.opened.len(), inp.tool_ok, inp.tool_failed),
+    }
+    let encoded = std.json.encode<VoyageLine>(line.clone())
+    append_line(state, encoded)?
+    .Ok(line)
+}

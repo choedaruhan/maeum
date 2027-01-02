@@ -688,6 +688,29 @@ test "brief_attaches_evidence_only_for_routed_seed" {
     }
 }
 
+test "voyage_cli_records_and_reports_errors" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        let payload = r#"{"sid":"sess1","started_at":1,"ended_at":2,"opened":[{"kind":"skill","id":"demo"}],"tool_ok":1}"#
+        assert maeum.cli.run(["maeum", "voyage", "record", "--json", payload].to_vec()) == 0
+        let o = std.sys.Stdio.Capture.stdout_text()?
+        assert o.ends_with("\n")
+        let v = maeum.jsonutil.parse(o.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "sid")) ?? "") == "sess1"
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v, "outcome")) ?? "") == "helped"
+        let raw = std.sys.Fs.read_text("/st/telemetry/voyage.jsonl")?
+        assert raw.trim().lines().len() == 1
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "voyage", "record", "--json", "not json"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("bad_json")
+        assert maeum.cli.run(["maeum", "voyage", "record"].to_vec()) == 2
+        assert maeum.cli.run(["maeum", "voyage"].to_vec()) == 2
+        assert maeum.cli.run(["maeum", "voyage", "bogus"].to_vec()) == 2
+    }
+}
+
 test "index_args_and_command_failure" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
         assert maeum.catalog.index_args("/s/cache/skills.idx", false)

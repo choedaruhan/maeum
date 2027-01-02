@@ -1,0 +1,76 @@
+namespace maeum.voyage
+
+test "voyage_outcome_rules" {
+    assert maeum.voyage.outcome_of(0, 3, 0) == "unused"
+    assert maeum.voyage.outcome_of(1, 1, 0) == "helped"
+    assert maeum.voyage.outcome_of(1, 0, 1) == "hurt"
+    assert maeum.voyage.outcome_of(1, 0, 0) == "neutral"
+    assert maeum.voyage.outcome_of(1, 1, 1) == "neutral"
+}
+
+test "voyage_record_appends_jsonl_and_validates" {
+    provide { std.sys.MemFs } {
+        let text = r#"{"sid":"sess1","started_at":1,"ended_at":2,"routes":["s_0001"],"stars":["demo"],"opened":[{"kind":"skill","id":"demo","via":"open"}],"tool_ok":2,"tool_failed":0}"#
+        let got = maeum.voyage.record_json("/s", text, 10)?
+        match got {
+            .Ok(line) => {
+                assert line.sid == "sess1"
+                assert line.started_at == 1
+                assert line.ended_at == 2
+                assert line.routes == ["s_0001"]
+                assert line.stars == ["demo"]
+                assert line.opened.len() == 1
+                assert line.opened[0].kind == "skill"
+                assert line.opened[0].id == "demo"
+                assert line.opened[0].via == "open"
+                assert line.tool_ok == 2
+                assert line.tool_failed == 0
+                assert line.correction_cue is .None
+                assert line.outcome == "helped"
+            }
+            .Err(_) => assert false,
+        }
+        let raw = std.sys.Fs.read_text("/s/telemetry/voyage.jsonl")?
+        let lines = raw.trim().lines()
+        assert lines.len() == 1
+        assert lines[0].contains("\"sid\":\"sess1\"")
+        assert lines[0].contains("\"outcome\":\"helped\"")
+
+        let minimal = r#"{"sid":"sess2","started_at":5,"ended_at":5}"#
+        let got2 = maeum.voyage.record_json("/s", minimal, 11)?
+        match got2 {
+            .Ok(line) => {
+                assert line.routes.len() == 0
+                assert line.stars.len() == 0
+                assert line.opened.len() == 0
+                assert line.tool_ok == 0
+                assert line.tool_failed == 0
+                assert line.correction_cue is .None
+                assert line.outcome == "unused"
+            }
+            .Err(_) => assert false,
+        }
+        assert std.sys.Fs.read_text("/s/telemetry/voyage.jsonl")?.trim().lines().len() == 2
+
+        match maeum.voyage.record_json("/s", "not json", 10)? {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == "bad_json",
+        }
+        let empty_sid = r#"{"sid":"","started_at":1,"ended_at":2}"#
+        match maeum.voyage.record_json("/s", empty_sid, 10)? {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == "missing_sid",
+        }
+        let bad_window = r#"{"sid":"s","started_at":2,"ended_at":0}"#
+        match maeum.voyage.record_json("/s", bad_window, 10)? {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == "bad_window",
+        }
+        let bad_kind = r#"{"sid":"s","started_at":1,"ended_at":2,"opened":[{"kind":"bogus","id":"x"}]}"#
+        match maeum.voyage.record_json("/s", bad_kind, 10)? {
+            .Ok(_) => assert false,
+            .Err(e) => assert e == "bad_kind",
+        }
+        assert std.sys.Fs.read_text("/s/telemetry/voyage.jsonl")?.trim().lines().len() == 2
+    }
+}
