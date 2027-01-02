@@ -2,11 +2,11 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `byeoljari`에 `skills.idx` 익스포터와 골든 오라클 덤프를 추가해 오라클로 동결하고, `maeum`(Blood)에 `skills.idx` 리더·질의 토크나이저·스킬 BM25·`brief`·`open`·`index`·`trust`·`voyage`를 붙여 통합 OpenCode 훅에서 지난 항로 + 이 근처의 별을 한 블록으로 주입한다.
+**Goal:** `byeol`에 `skills.idx` 익스포터와 골든 오라클 덤프를 추가해 오라클로 동결하고, `maeum`(Blood)에 `skills.idx` 리더·질의 토크나이저·스킬 BM25·`brief`·`open`·`index`·`trust`·`voyage`를 붙여 통합 OpenCode 훅에서 지난 항로 + 이 근처의 별을 한 블록으로 주입한다.
 
-**Architecture:** Phase 0는 Rust `byeoljari`를 오라클로 고정한다(`byeol index-export --out`, `byeol golden-export --out`, `v0.7.2-oracle`). Phase 1는 Blood `maeum`이 `~/.maeum/cache/skills.idx`를 직접 읽어 `brief` 핫패스를 돌리고, 인덱스 재빌드만 오라클을 호출한다. 두 채널(씨앗 routes ≤2, 스킬 stars ≤3)은 점수를 섞지 않으며, 학습 링크는 v1에서 `via` 근거 주석으로만 쓴다.
+**Architecture:** Phase 0는 Rust `byeol`를 오라클로 고정한다(`byeol index-export --out`, `byeol golden-export --out`, `v0.7.2-oracle`). Phase 1는 Blood `maeum`이 `~/.maeum/cache/skills.idx`를 직접 읽어 `brief` 핫패스를 돌리고, 인덱스 재빌드만 오라클을 호출한다. 두 채널(씨앗 routes ≤2, 스킬 stars ≤3)은 점수를 섞지 않으며, 학습 링크는 v1에서 `via` 근거 주석으로만 쓴다.
 
-**Tech Stack:** byeoljari = Rust 2024, `serde`/`serde_json`만, `cargo test`. maeum = Blood 0.0.29(`~/.blood/bin/blood`), std만, 기존 OpenCode JS 플러그인(`adapters/opencode/maeum.js`).
+**Tech Stack:** byeol = Rust 2024, `serde`/`serde_json`만, `cargo test`. maeum = Blood 0.0.29(`~/.blood/bin/blood`), std만, 기존 OpenCode JS 플러그인(`adapters/opencode/maeum.js`).
 
 **Spec:** `docs/superpowers/specs/2027-01-02-integrated-navigator-design.md` (커밋 `ea70505`)
 
@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - Blood 컴파일러는 0.0.29 기준. 실행 파일 경로는 `~/.blood/bin/blood` (PATH에 없을 수 있음).
-- byeoljari는 Rust 런타임 의존성 추가 금지(`serde`, `serde_json`만). `cargo test`가 그린이어야 한다.
+- byeol는 Rust 런타임 의존성 추가 금지(`serde`, `serde_json`만). `cargo test`가 그린이어야 한다.
 - maeum은 Blood std만 사용. 기존 `blood test` 181통과 유지. 테스트는 `provide { std.sys.MemFs, std.sys.Clock.Fixed, ... }` 레이어 패턴을 따른다.
 - 인덱스 헤더 값 고정: `schema_version: 1`, `tokenizer_version: "byeol-0.7.2-oracle"`, `catalog_fingerprint` = `format!("{:016x}", fnv1a64(bytes))`, prefix `b"byeol-index-v1\0"`, **모든 스킬**(hidden 포함) id 바이트순 정렬, 각 스킬의 `id`,`name`,`description`을 u64 little-endian 길이 + 바이트로, 마지막에 `hidden` 1바이트(0/1).
 - `skills.idx`는 compact single-line JSON + 개행. 토큰 배열은 전부 lexicographic 정렬. 경로는 절대 경로.
@@ -27,7 +27,7 @@
 - 신뢰 등급: `user_authored` > `agent_observed` > `external_skill`. `trust` 필드가 없거나 `""`인 기존 씨앗의 유효 등급은 `external_skill`.
 - 영어 키워드 판정: 비어 있지 않고 한글(`가-힣`/자모 음절)을 포함하지 않음. 비영어 프롬프트는 stars 채널 생략(`star_skip: "non_english"`).
 - 프롬프트 원문·본문은 저장하지 않는다(길이/ID/카운트만). 원문 `SKILL.md`·씨앗 본문은 `brief` 블록에 넣지 않는다.
-- 각 태스크는 테스트 → 실패 확인 → 구현 → 통과 확인 → 커밋 순서. byeoljari와 maeum은 각자 저장소에 커밋한다.
+- 각 태스크는 테스트 → 실패 확인 → 구현 → 통과 확인 → 커밋 순서. byeol와 maeum은 각자 저장소에 커밋한다.
 
 ## Review Focus
 
@@ -39,7 +39,7 @@
 
 ---
 
-# Phase 0 — byeoljari 오라클 (저장소 `~/Code/byeoljari`)
+# Phase 0 — byeol 오라클 (저장소 `~/Code/byeol`)
 
 ### Task 0.1: `byeol index-export` — `skills.idx` 익스포터 + fingerprint + `--check`
 
@@ -143,7 +143,7 @@ fn golden_rankings_have_top20_and_full_ranking() {
 - Consumes: 기존 `byeol eval --verbose` (필요 시 `--set`/`--file`/`--root`), 기존 `eval/` 세트, 현재 설치 카탈로그.
 - Produces: 문서 하나. 이후 별도 래칫 실험 플랜의 입력. 코드·동작 변경 없음.
 
-- [ ] **Step 1: 측정** — `BYEOLJARI_NO_LOG=1 cargo run --quiet -- eval --verbose --set live-2026-12-10`을 실행해 실패 케이스를 기록한다(세트가 비면 `dev-en`/`heldout-en-30` 사용, 사용한 세트·카탈로그 해시·`byeol status --json`은 반드시 기록).
+- [ ] **Step 1: 측정** — `BYEOL_NO_LOG=1 cargo run --quiet -- eval --verbose --set live-2026-12-10`을 실행해 실패 케이스를 기록한다(세트가 비면 `dev-en`/`heldout-en-30` 사용, 사용한 세트·카탈로그 해시·`byeol status --json`은 반드시 기록).
 - [ ] **Step 2: 실패 10건 표 작성** — 각 실패마다: query, expect, got top5(id+score), 실패 분류(라벨/후보생성/순위/동의어/필드가중/길이정규화/기타), 질의 측 특징. 표 아래에 **반복 패턴 3가지**와 **다음 단일 가설 1개**를 적는다.
 - [ ] **Step 3: 검증** — 문서에 "랭킹 코드/상수는 변경하지 않았다"와 `git status`에 `docs/` 외 변경 없음을 확인.
 - [ ] **Step 4: 커밋** — `git add docs/notes/p1-failures-2027-01-02.md && git commit -m "docs(notes): p@1 failure diagnosis for 10 cases"`
@@ -157,7 +157,7 @@ fn golden_rankings_have_top20_and_full_ranking() {
 **Interfaces:**
 - Produces:
   - `<maeum>/tests/fixtures/oracle/skills.idx`, `tokenizer.jsonl`, `rankings.jsonl` (파일 생성; 커밋은 Task 1.1)
-  - byeoljari git 태그 `v0.7.2-oracle`
+  - byeol git 태그 `v0.7.2-oracle`
 
 - [ ] **Step 1: 게이트 확인** — `cargo test` PASS, `cargo clippy -- -D warnings` (또는 기존 `scripts/release-check.sh`) PASS, Task 0.3 보고서 존재 확인. (p@1 1차 랭킹 실험이 그 사이 머지됐으면 현재 HEAD가 오라클이다.)
 - [ ] **Step 2: 빌드·산출** — `cargo build --release` → `mkdir -p /Users/choidaruhan/Code/maeum/tests/fixtures/oracle` → `./target/release/byeol index-export --out /Users/choidaruhan/Code/maeum/tests/fixtures/oracle/skills.idx` → `./target/release/byeol golden-export --out /Users/choidaruhan/Code/maeum/tests/fixtures/oracle` → `./target/release/byeol index-export --out .../skills.idx --check`가 fresh exit 0인지 확인. 산출 파일 크기·`sha256sum`을 기록한다.
@@ -388,7 +388,7 @@ test "open seed prefix delegates to seed view and unknown skill fails" {
 - [ ] **Step 4: 통과 확인** — `~/.blood/bin/blood test src/cli_tests.blood` PASS, 전체 PASS.
 - [ ] **Step 5: 커밋** — `git add src/telemetry.blood src/cli.blood src/cli_tests.blood src/catalog.blood && git commit -m "feat(open): skill and seed open with star_opened telemetry"`
 
-### Task 1.6: 별자리 증거 읽기 (`src/constellation.blood`)
+### Task 1.6: 별 증거 읽기 (`src/constellation.blood`)
 
 **Files:**
 - Create: `src/constellation.blood`, `src/constellation_tests.blood`
@@ -602,13 +602,13 @@ test "voyage_record_appends_jsonl_and_validates" {
 - Modify: `docs/superpowers/specs/2027-01-02-integrated-navigator-design.md` (구현 편차 한 줄: 지문 신선도 검사는 핫패스 밖 `maeum index --check`가 맡고 `brief`는 헤더만 검사)
 
 **Interfaces:**
-- Consumes: Phase 0 오라클 빌드(`~/Code/byeoljari/target/release/byeol`), Phase 1 CLI 전부.
+- Consumes: Phase 0 오라클 빌드(`~/Code/byeol/target/release/byeol`), Phase 1 CLI 전부.
 - Produces: 측정 기록(마지막 커밋 메시지 또는 README 아님; 결과를 응답에 요약).
 
-- [ ] **Step 1: 실제 인덱스 생성** — `MAEUM_BYEOL_BIN=/Users/choidaruhan/Code/byeoljari/target/release/byeol maeum index` 실행 → `~/.maeum/cache/skills.idx` 생성, `maeum index --check`가 exit 0. `maeum open skill:<실제 id>`가 본문을 출력하는지 확인.
+- [ ] **Step 1: 실제 인덱스 생성** — `MAEUM_BYEOL_BIN=/Users/choidaruhan/Code/byeol/target/release/byeol maeum index` 실행 → `~/.maeum/cache/skills.idx` 생성, `maeum index --check`가 exit 0. `maeum open skill:<실제 id>`가 본문을 출력하는지 확인.
 - [ ] **Step 2: 실사용 스모크** — `maeum brief "dark mode colors contrast" --json` 이 routes(한국어 씨앗이 있으면) + stars 3개 이하 + `star_skip:""` 반환; 비영어 `maeum brief "다크모드 색상이 이상해요" --json`은 `star_skip:"non_english"`. `maeum trust --list | head` 동작.
 - [ ] **Step 3: 성능 측정** — 50회 반복으로 `maeum brief "<english query>" --json`의 p50/p95, `maeum open skill:<id>` p50/p95를 기록한다(파이썬 `subprocess`/`time.perf_counter`). 게이트: `brief` p95 < 50ms(하드 100ms), `open` p95 < 20ms. 초과 시 `skills.idx` 크기·파싱 시간을 기록하고 바이너리 포맷은 별도 작업으로 남긴다(이 플랜에서 임의 최적화 금지).
-- [ ] **Step 4: 전체 테스트·문서** — `~/.blood/bin/blood check`, `~/.blood/bin/blood test` PASS, `cd ../byeoljari && cargo test` PASS. README/스펙 편차 한 줄 반영. `rm -f ~/.config/opencode/plugins/byeol-skills.js` (깨진 심링크 제거; 이미 없으면 무시).
+- [ ] **Step 4: 전체 테스트·문서** — `~/.blood/bin/blood check`, `~/.blood/bin/blood test` PASS, `cd ../byeol && cargo test` PASS. README/스펙 편차 한 줄 반영. `rm -f ~/.config/opencode/plugins/byeol-skills.js` (깨진 심링크 제거; 이미 없으면 무시).
 - [ ] **Step 5: 커밋** — `git add README.md docs/superpowers/specs/2027-01-02-integrated-navigator-design.md && git commit -m "docs: phase 1 brief/open/index/trust/voyage commands"` (측정 결과는 커밋 메시지 본문에 p50/p95·인덱스 크기·카탈로그 스킬 수로 남긴다).
 
 ---
