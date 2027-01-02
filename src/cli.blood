@@ -1628,9 +1628,11 @@ priv fn run_seeds(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     0
 }
 
-priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock } {
     let check = false
+    let parity = false
     let byeol_opt: Option<str> = .None
+    let roots_override: Vec<str> = Vec.new()
     let i: u64 = 2
     while i < args.len() {
         let a = args[i]
@@ -1640,6 +1642,14 @@ priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
         } else if a == "--byeol" {
             if i + 1 >= args.len() { return usage("--byeol needs a value") }
             byeol_opt = .Some(args[i + 1].clone())
+            parity = true
+            i += 2
+        } else if a == "--parity" {
+            parity = true
+            i += 1
+        } else if a == "--root" {
+            if i + 1 >= args.len() { return usage("--root needs a value") }
+            roots_override.push(args[i + 1].clone())
             i += 2
         } else if a == "--harness" {
             if i + 1 >= args.len() { return usage("--harness needs a value") }
@@ -1655,57 +1665,41 @@ priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
         err("maeum: index failed")
         return 1
     }
-    let prog = match byeol_opt {
-        .Some(b) => b,
-        .None => maeum.catalog.index_bin(),
-    }
     let idx = maeum.catalog.index_path(state)
-    let oracle_args = maeum.catalog.index_args(idx, check)
-    let cmd = std.sys.command(prog)
-    let j: u64 = 0
-    while j < oracle_args.len() {
-        std.sys.arg(mut cmd, oracle_args[j].clone())
-        j += 1
-    }
-    let res: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
-    let output = match res {
-        .Err(_) => {
+    let cwd = std.sys.Fs.resolve(".") catch {
+        _ => {
             err("maeum: index failed")
             return 1
         }
-        .Ok(o) => o,
     }
+    let home = std.sys.Env.var("HOME") ?? "."
     if check {
-        let parsed = maeum.jsonutil.parse(output.stdout.clone())
-        match parsed {
-            .Some(v) => {
-                let fresh = maeum.jsonutil.as_bool(maeum.jsonutil.field(v, "fresh")) ?? false
-                if fresh {
-                    out("fresh\n")
-                    return 0
-                }
-                out("stale\n")
-                return 1
-            }
-            .None => {
-                err("maeum: index failed")
-                return 1
-            }
+        let (_, rows) = maeum.indexer.build_index(0, cwd, home, roots_override)
+        if maeum.indexer.check_existing(rows, idx) {
+            out("fresh\n")
+            return 0
         }
+        out("stale\n")
+        return 1
     }
-    let ok = match output.status {
-        .Code { code } => code == 0,
-        _ => false,
-    }
-    if !ok {
+    let now_secs = (std.time.wall_ns() / 1000000000).to_u64()
+    let (text, rows) = maeum.indexer.build_index(now_secs, cwd, home, roots_override.clone())
+    let write: Result<(), std.sys.IoError> = try std.sys.Fs.write(idx.clone(), std.bytes.of_str(text))
+    if write is .Err(_) {
         err("maeum: index failed")
         return 1
     }
-    if output.stdout.len() > 0 {
-        out(output.stdout)
-    } else {
-        out("ok\n")
+    if parity {
+        let prog = match byeol_opt {
+            .Some(b) => b,
+            .None => maeum.catalog.index_bin(),
+        }
+        if !maeum.indexer.oracle_parity(idx.clone(), prog, roots_override) {
+            err("maeum: index failed: oracle parity mismatch")
+            return 1
+        }
     }
+    out("{\"out\":\"${idx}\",\"skills\":${rows.len()},\"catalog_fingerprint\":\"${maeum.indexer.fingerprint(rows)}\"}\n")
     0
 }
 
