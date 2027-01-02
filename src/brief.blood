@@ -54,7 +54,7 @@ pub fn sanitize_pointer(text: str, max_chars: u64) -> str {
 
 priv fn route_cue(seed: maeum.memory.Seed) -> str {
     for cue in seed.cues {
-        let clean = sanitize_pointer(cue, 80)
+        let clean = sanitize_pointer(cue, 120)
         if clean.len() > 0 { return clean }
     }
     sanitize_pointer(seed.body, 80)

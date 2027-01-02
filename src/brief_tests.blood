@@ -49,3 +49,19 @@ test "brief_renders_exact_block_slots_and_read_only" {
         assert maeum.memory.load_all("/s")?[0].hits == 0
     }
 }
+
+test "brief_stored_cue_preserves_120_chars_and_truncates_utf8_safely" {
+    provide { std.sys.MemFs } {
+        let stored_cue = std.text.repeat("가", 130)
+        let cue_json = std.json.encode<str>(stored_cue)
+        std.sys.Fs.make_dir_all("/s/memory/seeds")?
+        let seed_json = "{\"id\":\"s_0001\",\"title\":\"Dark mode colors\",\"body\":\"body fallback\",\"created_at\":0,\"source\":\"learn\",\"hits\":0,\"importance\":2,\"tone\":0,\"last_recalled_at\":null,\"cues\":[${cue_json}],\"trust\":\"\"}"
+        std.sys.write_text("/s/memory/seeds/s_0001.json", seed_json)?
+
+        let got = maeum.brief.build("/s", "dark mode colors", 100)?
+
+        assert got.routes.len() == 1
+        assert std.text.char_count(got.routes[0].cue.clone()) == 120
+        assert got.routes[0].cue == std.text.repeat("가", 120)
+    }
+}
