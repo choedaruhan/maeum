@@ -98,7 +98,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|brief|read|open|seeds|trust|eval|verify|staging> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|brief|read|open|index|seeds|trust|eval|verify|staging> [options]")
     2
 }
 
@@ -1393,6 +1393,87 @@ priv fn run_seeds(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     0
 }
 
+priv fn run_index(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process } {
+    let check = false
+    let byeol_opt: Option<str> = .None
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--check" {
+            check = true
+            i += 1
+        } else if a == "--byeol" {
+            if i + 1 >= args.len() { return usage("--byeol needs a value") }
+            byeol_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else {
+            return usage("unknown argument: ${a}")
+        }
+    }
+    let cache_dir = std.path.join(state, "cache")
+    let mk: Result<(), std.sys.IoError> = try std.sys.Fs.make_dir_all(cache_dir)
+    if mk is .Err(_) {
+        err("maeum: index failed")
+        return 1
+    }
+    let prog = match byeol_opt {
+        .Some(b) => b,
+        .None => maeum.catalog.index_bin(),
+    }
+    let idx = maeum.catalog.index_path(state)
+    let oracle_args = maeum.catalog.index_args(idx, check)
+    let cmd = std.sys.command(prog)
+    let j: u64 = 0
+    while j < oracle_args.len() {
+        std.sys.arg(mut cmd, oracle_args[j].clone())
+        j += 1
+    }
+    let res: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
+    let output = match res {
+        .Err(_) => {
+            err("maeum: index failed")
+            return 1
+        }
+        .Ok(o) => o,
+    }
+    if check {
+        let parsed = maeum.jsonutil.parse(output.stdout.clone())
+        match parsed {
+            .Some(v) => {
+                let fresh = maeum.jsonutil.as_bool(maeum.jsonutil.field(v, "fresh")) ?? false
+                if fresh {
+                    out("fresh\n")
+                    return 0
+                }
+                out("stale\n")
+                return 1
+            }
+            .None => {
+                err("maeum: index failed")
+                return 1
+            }
+        }
+    }
+    let ok = match output.status {
+        .Code { code } => code == 0,
+        _ => false,
+    }
+    if !ok {
+        err("maeum: index failed")
+        return 1
+    }
+    if output.stdout.len() > 0 {
+        out(output.stdout)
+    } else {
+        out("ok\n")
+    }
+    0
+}
+
 pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Process, maeum.thinker.Thinker } {
     if args.len() < 2 { return usage("missing command") }
     let cmd = args[1].clone()
@@ -1412,6 +1493,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if cmd == "brief" { return run_brief(args, state, p) }
     if cmd == "read" { return run_read(args, state, p) }
     if cmd == "open" { return run_open(args, state, p) }
+    if cmd == "index" { return run_index(args, state, p) }
     if cmd == "seeds" { return run_seeds(args, state, p) }
     if cmd == "trust" { return run_trust(args, state, p) }
     if cmd == "journal" { return run_journal(args, state, p) }

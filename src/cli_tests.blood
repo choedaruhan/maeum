@@ -687,3 +687,30 @@ test "brief_attaches_evidence_only_for_routed_seed" {
         assert !block.contains("s_0002")
     }
 }
+
+test "index_args_and_command_failure" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        assert maeum.catalog.index_args("/s/cache/skills.idx", false)
+            == ["index-export", "--out", "/s/cache/skills.idx"].to_vec()
+        let check_args = maeum.catalog.index_args("/s/cache/skills.idx", true)
+        assert check_args.len() == 4
+        assert check_args[3] == "--check"
+
+        set_env("/home", "/st")
+        std.sys.Env.Test.unset("MAEUM_BYEOL_BIN")
+        assert maeum.catalog.index_bin() == "byeol"
+        std.sys.Env.Test.set("MAEUM_BYEOL_BIN", "")
+        assert maeum.catalog.index_bin() == "byeol"
+        std.sys.Env.Test.set("MAEUM_BYEOL_BIN", "/opt/byeol")
+        assert maeum.catalog.index_bin() == "/opt/byeol"
+
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "index"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "ok\n"
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "index", "--check"].to_vec()) == 1
+        assert maeum.cli.run(["maeum", "index", "--bogus"].to_vec()) == 2
+    }
+}

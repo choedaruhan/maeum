@@ -734,3 +734,17 @@ pub fn rank(cat: Catalog, query: str, limit: u64) -> Vec<StarHit> {
     hits.truncate(limit)
     hits
 }
+
+pub fn index_args(out: str, check: bool) -> Vec<str> {
+    let args: Vec<str> = ["index-export", "--out"].to_vec()
+    args.push(out.clone())
+    if check { args.push("--check".clone()) }
+    args
+}
+
+pub fn index_bin() -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("MAEUM_BYEOL_BIN") {
+        .Some(v) => v,
+        .None => "byeol".clone(),
+    }
+}
