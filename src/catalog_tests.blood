@@ -174,3 +174,74 @@ test "is_english_keywords_trims_and_rejects_hangul_syllables" {
     assert !maeum.catalog.is_english_keywords("힣")
     assert maeum.catalog.is_english_keywords("café")
 }
+
+test "rank_exposes_hit_metadata_and_applies_limit" {
+    let parsed = maeum.catalog.parse_index(mini_index("1", "byeol-0.7.2-oracle", "[${mini_skill()}]"))
+    match parsed {
+        .Err(_) => assert false,
+        .Ok(cat) => {
+            let hits = maeum.catalog.rank(cat.clone(), "demo", 1)
+            assert hits.len() == 1
+            assert hits[0].id == "demo"
+            assert hits[0].name == "Demo"
+            assert hits[0].description == "demo skill"
+            assert hits[0].score > 0.0
+            assert hits[0].coverage == 1.0
+            assert hits[0].best_field == "Id"
+            assert hits[0].matched == ["demo"]
+            assert maeum.catalog.rank(cat.clone(), "demo", 0).len() == 0
+            assert maeum.catalog.rank(cat, "the", 5).len() == 0
+        }
+    }
+}
+
+test "rankings_match_oracle_golden" {
+    provide { std.sys.SystemFs } {
+        let idx = std.sys.Fs.read_text("tests/fixtures/oracle/skills.idx")?
+        let parsed = maeum.catalog.parse_index(idx)
+        match parsed {
+            .Err(_) => assert false,
+            .Ok(cat) => {
+                let text = std.sys.Fs.read_text("tests/fixtures/oracle/rankings.jsonl")?
+                let checked: u64 = 0
+                for line in text.lines() {
+                    if line.trim().len() == 0 { continue }
+                    let value = maeum.jsonutil.parse(line) ?? std.json.Value.Null
+                    let query = maeum.jsonutil.as_str(maeum.jsonutil.field(value.clone(), "query")) ?? ""
+                    let want_ranking = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(value.clone(), "ranking")) ?? Vec.new()
+                    let hits = maeum.catalog.rank(cat.clone(), query, 100000)
+                    assert hits.len() == want_ranking.len()
+                    let i: u64 = 0
+                    while i < want_ranking.len() {
+                        assert hits[i].id == want_ranking[i]
+                        i += 1
+                    }
+                    let top20 = maeum.jsonutil.field(value, "top20")
+                    match top20 {
+                        .List { items } => {
+                            for item in items.slice(0, items.len()) {
+                                let want_id = maeum.jsonutil.as_str(maeum.jsonutil.field(item.clone(), "id")) ?? ""
+                                let want_score = maeum.jsonutil.as_f64(maeum.jsonutil.field(item, "score")) ?? 0.0
+                                let found = false
+                                let j: u64 = 0
+                                while j < hits.len() {
+                                    if hits[j].id == want_id {
+                                        let delta = hits[j].score - want_score
+                                        assert delta <= 0.00001 && delta >= -0.00001
+                                        found = true
+                                        break
+                                    }
+                                    j += 1
+                                }
+                                assert found
+                            }
+                        }
+                        _ => assert false,
+                    }
+                    checked += 1
+                }
+                assert checked == 400
+            }
+        }
+    }
+}

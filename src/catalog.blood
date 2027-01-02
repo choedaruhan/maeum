@@ -23,6 +23,17 @@ pub struct Catalog {
     pub skills: Vec<SkillDoc>,
 }
 
+@derive(std.Eq, std.Show)
+pub struct StarHit {
+    pub id: str,
+    pub name: str,
+    pub description: str,
+    pub score: f64,
+    pub coverage: f64,
+    pub best_field: str,
+    pub matched: Vec<str>,
+}
+
 @derive(std.Json)
 priv struct RawSkill {
     id: str,
@@ -468,4 +479,208 @@ pub fn plan_query(query: str) -> QueryPlan {
         }
     }
     QueryPlan { weights: sort_weighted(move weights), units }
+}
+
+priv fn split_label_body(query: str) -> str {
+    let colon: Option<u64> = try query.find(":")
+    match colon {
+        .Some(at) => {
+            let head = std.text.lower(query[0..at].trim())
+            let rest = query[at + 1..].trim()
+            if rest.len() > 0 && capability_expansion(head) is .Some(_) {
+                return rest.clone()
+            }
+        }
+        .None => {}
+    }
+    query.clone()
+}
+
+priv fn normalized_phrase(query: str) -> str {
+    std.text.join(normalized_words(split_label_body(query)), " ")
+}
+
+priv fn char_len(text: str) -> u64 {
+    std.text.char_count(text)
+}
+
+priv fn translation_suffix(id: str) -> bool {
+    let suffixes: [str; 17] = [
+        "-ar", "-de", "-es", "-zh", "-zht", "-ja", "-fr", "-pt", "-ru", "-ko", "-it", "-nl",
+        "-pl", "-tr", "-vi", "-th", "-id",
+    ]
+    for suffix in suffixes {
+        if id.ends_with(suffix) { return true }
+    }
+    false
+}
+
+priv fn slice_contains(tokens: [str], token: str) -> bool {
+    for candidate in tokens {
+        if candidate == token { return true }
+    }
+    false
+}
+
+priv fn skill_slot(id_tokens: [str], name_tokens: [str], alias_tokens: [str], desc_tokens: [str], token: str) -> u64 {
+    if slice_contains(id_tokens, token.clone()) { return 0 }
+    if slice_contains(name_tokens, token.clone()) { return 1 }
+    if slice_contains(alias_tokens, token.clone()) { return 2 }
+    if slice_contains(desc_tokens, token) { return 3 }
+    4
+}
+
+priv fn skill_contains(id_tokens: [str], name_tokens: [str], alias_tokens: [str], desc_tokens: [str], token: str) -> bool {
+    skill_slot(id_tokens, name_tokens, alias_tokens, desc_tokens, token) < 4
+}
+
+priv const FORMATS: [str; 7] = ["xlsx", "docx", "pptx", "xls", "doc", "ppt", "pdf"]
+
+pub fn rank(cat: Catalog, query: str, limit: u64) -> Vec<StarHit> {
+    let plan = plan_query(query.clone())
+    if plan.weights.len() == 0 || limit == 0 { return Vec.new() }
+
+    let skills = cat.skills.clone()
+    let total = std.u64.to_f64(skills.len())
+    let unit_count = plan.units.len()
+    let phrase = normalized_phrase(query)
+    let df: Vec<u64> = Vec.new()
+    let i: u64 = 0
+    while i < plan.weights.len() {
+        df.push(0)
+        i += 1
+    }
+
+    // Scan the catalog once: collect each skill's matching query tokens and
+    // coverage while document frequencies are accumulated for BM25 idf.
+    let rows: Vec<(SkillDoc, Vec<(u64, u64)>, u64)> = Vec.new()
+    for s in move skills {
+        let matches: Vec<(u64, u64)> = Vec.new()
+        let i: u64 = 0
+        while i < plan.weights.len() {
+            let token = plan.weights[i].0.clone()
+            let slot = skill_slot(s.id_tokens, s.name_tokens, s.alias_tokens, s.desc_tokens, token)
+            if slot < 4 {
+                df[i] += 1
+                matches.push((i, slot))
+            }
+            i += 1
+        }
+
+        let unit_hits: u64 = 0
+        let i: u64 = 0
+        while i < unit_count {
+            let unit_tokens = plan.units[i].tokens.clone()
+            let hit = false
+            for pair in unit_tokens {
+                if skill_contains(s.id_tokens, s.name_tokens, s.alias_tokens, s.desc_tokens, pair.0) {
+                    hit = true
+                    break
+                }
+            }
+            if hit { unit_hits += 1 }
+            i += 1
+        }
+        rows.push((s, matches, unit_hits))
+    }
+
+    let hits: Vec<StarHit> = Vec.new()
+    for row in rows {
+        let id_score = 0.0
+        let name_score = 0.0
+        let alias_score = 0.0
+        let desc_score = 0.0
+        let matched: Vec<str> = Vec.new()
+        let best_slot: u64 = 4
+
+        for pair in row.1 {
+            let token_index = pair.0
+            let slot = pair.1
+            let token = plan.weights[token_index].0.clone()
+            let denom = std.num.max<u64>(df[token_index], 1)
+            let w = std.f64.ln(1.0 + total / std.u64.to_f64(denom)) * plan.weights[token_index].1
+            if slot < best_slot { best_slot = slot }
+            if slot == 0 {
+                let field_weight = if char_len(row.0.id.clone()) <= 3 { 1.8 } else { 3.0 }
+                id_score += w * field_weight
+            } else if slot == 1 {
+                name_score += w * 2.6
+            } else if slot == 2 {
+                alias_score += w * 2.2
+            } else {
+                desc_score += w
+            }
+            if !matched.contains(token.clone()) { matched.push(token) }
+        }
+
+        let length_norm = 1.0 / std.f64.sqrt(1.0 + std.u64.to_f64(row.0.desc_tokens.len()) / 30.0)
+        let score = id_score + name_score + alias_score + desc_score * length_norm
+        if phrase.len() >= 5 && row.0.desc_lower.contains(phrase.clone()) {
+            score += 3.5
+        }
+        let phrase_id = row.0.id.replace("-", " ").replace("_", " ")
+        if phrase.len() >= 5 && phrase_id.contains(phrase.clone()) {
+            score += 4.0
+        }
+        if matched.len() >= 2 {
+            score += 0.6 * std.u64.to_f64(matched.len() - 1)
+        }
+        let coverage = if unit_count == 0 {
+            1.0
+        } else {
+            std.f64.min(std.u64.to_f64(row.2) / std.u64.to_f64(unit_count), 1.0)
+        }
+        score *= 0.55 + 0.45 * coverage
+        let best_field = if best_slot == 0 {
+            "Id"
+        } else if best_slot == 1 {
+            "Name"
+        } else if best_slot == 2 {
+            "Alias"
+        } else if best_slot == 3 {
+            "Description"
+        } else {
+            "None"
+        }
+
+        let exact_format = false
+        for format in FORMATS {
+            if format == row.0.id {
+                let i: u64 = 0
+                while i < plan.weights.len() {
+                    if plan.weights[i].0 == row.0.id {
+                        exact_format = true
+                        break
+                    }
+                    i += 1
+                }
+            }
+        }
+        if exact_format { score += 12.0 }
+        if translation_suffix(row.0.id.clone()) { score *= 0.25 }
+
+        if score > 0.0 {
+            hits.push(StarHit {
+                id: row.0.id.clone(),
+                name: row.0.name.clone(),
+                description: row.0.description.clone(),
+                score,
+                coverage,
+                best_field: best_field.clone(),
+                matched,
+            })
+        }
+    }
+
+    hits.sort_by { (a: StarHit, b: StarHit) -> std.Ordering =>
+        if a.score < b.score {
+            .Greater
+        } else if a.score > b.score {
+            .Less
+        } else {
+            a.id.cmp(b.id)
+        }
+    }
+    hits.truncate(limit)
+    hits
 }
