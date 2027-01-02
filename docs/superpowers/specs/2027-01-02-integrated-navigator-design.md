@@ -126,7 +126,7 @@ AI 코딩 에이전트(주로 OpenCode)를 위한 두 로컬 도구를 하나의
 
 ### 5.2 `skills.idx` — 교차 언어 계약 파일
 
-Rust(0단계 익스포터, 3단계까지)가 쓰고 Blood(1단계~)가 읽는다. 처음엔 **단일 compact JSON**. 실측 p95가 40ms를 넘을 때만 바이너리로 바꾼다.
+0~2단계에는 Rust(동결 오라클 `byeol-0.7.2-oracle`)가 쓰고 Blood가 읽었으나, 3단계부터는 Blood(`src/indexer.blood`)가 직접 쓰고 읽는다. **단일 compact JSON**. 실측 p95가 40ms를 넘을 때만 바이너리로 바꾼다.
 
 ```json
 {
@@ -153,7 +153,7 @@ Rust(0단계 익스포터, 3단계까지)가 쓰고 Blood(1단계~)가 읽는다
 ```
 
 - **필수 헤더 3종**: `schema_version`, `tokenizer_version`, `catalog_fingerprint`(스킬 디렉터리 mtime/파일 수/구성 해시). 버전이나 지문이 맞지 않으면 Blood는 조용히 틀린 점수를 내지 않고 명시적으로 에러/재빌드 신호를 낸다(`brief`는 stars 채널만 생략하고 stderr·텔레메트리에 `catalog_stale` 기록).
-- **인덱스 재빌드 주체**: 0단계에서 오라클 byeol에 `byeol index-export --out <path>`를 추가해 `v0.7.2-oracle`로 동결한다. 1~2단계의 `maeum index`는 이 동결된 오라클 바이너리를 자식 프로세스로 호출해 `skills.idx`를 재생성한다(핫패스 아님). 3단계에서 Blood 빌더가 대체한다. `brief`는 훅 안에서 재빌드를 기다리지 않으며, 재빌드는 `maeum index` 수동 호출 또는 플러그인이 백그라운드로 분리 실행한다.
+- **인덱스 재빌드 주체**: 0단계에서 오라클 byeol에 `byeol index-export --out <path>`를 추가해 `v0.7.2-oracle`로 동결한다. 1~2단계의 `maeum index`는 이 동결된 오라클 바이너리를 자식 프로세스로 호출해 `skills.idx`를 재생성했다(핫패스 아님). 3단계에서 Blood 빌더(`src/indexer.blood`)가 대체해 오라클 없이 직접 생성·지문 검사하며, 오라클은 `--parity`/`--byeol` 선택적 검증용으로만 남는다. `brief`는 훅 안에서 재빌드를 기다리지 않으며, 재빌드는 `maeum index` 수동 호출 또는 플러그인이 백그라운드로 분리 실행한다.
 - `df`(문서 빈도)는 Blood가 로드 시 토큰 집합에서 계산한다(3,132개 규모에서 ms 수준). 별도 저장하지 않는다.
 - **토큰은 익스포터(Rust 오라클)가 만든 결과를 그대로 저장**한다. 문서 토크나이저와 질의 토크나이저가 어긋나는 Tokenizer Skew를 막기 위해, Blood의 질의 토크나이저는 오라클의 `tokenize`/`build_query`와 **100% 바이트 일치**를 1단계 진입 관문으로 통과해야 한다.
 - `skills.idx`에 `path`가 있으므로 `maeum open skill:<id>`는 파일 1개만 읽는다.
@@ -267,7 +267,8 @@ Rust(0단계 익스포터, 3단계까지)가 쓰고 Blood(1단계~)가 읽는다
 ```text
 src/
   memory/          # 기존 씨앗·시냅스·ACT-R·확산·breathe/sleep/staging/래칫 (독립 유지)
-  catalog/         # skills.idx 리더·스킬 질의 토크나이저·스킬 BM25 (3단계에서 빌더 추가)
+  catalog/         # skills.idx 리더·스킬 질의 토크나이저·스킬 BM25
+  indexer/         # skills.idx Blood 빌더(스킬 탐색·프런트매터·지문) — 3단계 추가
   constellation/   # 교차 링크(helped_by/avoid_for/co_used), 간섭 검사, sky 뷰
   brief/           # 고정 슬롯 조합(routes≤2 + stars≤3), <maeum_context> 직렬화, open
 ```
@@ -316,3 +317,10 @@ MVP에서 자르는 것: 전면 이식, TUI·그래픽 지도, `breathe` 자동 
 
 - `brief` 핫패스는 인덱스 헤더(`schema_version`/`tokenizer_version`)만 검증한다. 라이브 카탈로그 지문의 신선도 검사는 핫패스 밖의 `maeum index --check`가 맡는다.
 - 신뢰 승격은 `maeum learn --trust user_authored` 대신 `maeum trust <id> user_authored`(또는 `maeum trust <id> --trust user_authored`)로 한다. 새 `learn` 출력의 기본 신뢰 등급은 `external_skill`이다.
+
+## 10. 구현 편차·완료 기록 (Phase 3)
+
+- `src/indexer.blood`가 `byeol/src/index.rs`·`search.rs`(탐색/디스커버리/프런트매터/토큰 필드)·`opencode_config.rs`를 이식해 `skills.idx`를 Blood로 직접 빌드한다. `maeum index` 기본 경로는 Blood이며 `maeum index --check`도 Blood 지문으로 신선도를 판정한다.
+- `byeol`/`MAEUM_BYEOL_BIN`은 평소 호출되지 않고 `--parity` 또는 `--byeol <path>`로만 선택적 패리티 검증에 쓰인다(`--root` 반복 지원).
+- 바이트 동치 검증: `tests/fixtures/oracle/skills.idx`(3,137개 스킬, `generated_at` 고정)와 Blood 빌더 산출물이 **완전 동일 바이트**이며, 라이브 `byeol index-export` 산출물도 `generated_at` 외 전 바이트가 동일하다. 지문 `72ff4d50eeb668de`, `maeum brief` p95 18.6ms(<50ms 게이트).
+- byeol 저장소·`v0.7.2-oracle` 태그·릴리스는 2주 무회귀 게이트까지 보존한다. 네트워크 `judge`는 비목표.

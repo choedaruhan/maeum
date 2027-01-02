@@ -98,6 +98,7 @@ blood build -o maeum
 ## Modules
 
 - `src/catalog.blood` — `skills.idx` 리더, 질의 토크나이저, 스킬 BM25, 오라클 인덱스 실행 인자.
+- `src/indexer.blood` — `skills.idx` Blood 빌더(스킬 루트 탐색·`opencode.json[c]`·프런트매터·별칭·지문·직렬화), 선택적 오라클 패리티 검증.
 - `src/brief.blood` — 고정 routes/stars 슬롯 조합과 `<maeum_context>` 포인터 블록 생성.
 - `src/constellation.blood` — 씨앗↔스킬 `helped_by` 근거와 `via` 표기.
 - `src/voyage.blood` — 항해 결과 해석과 `voyage.jsonl` 기록.
@@ -127,7 +128,7 @@ maeum stats [--json]
 maeum sky [--json]
 maeum joint-eval [--file eval/joint-20.json] [--json]
 maeum open <skill:ID|seed:ID> [--json] [--sid ID]
-maeum index [--check] [--byeol PATH]
+maeum index [--check] [--parity] [--byeol PATH] [--root PATH]...
 maeum trust --list
 maeum trust <seed-id> user_authored
 maeum voyage record --json '<record>'
@@ -136,12 +137,13 @@ maeum eval [--file <path>] [--json]
 maeum verify <baseline.json> <candidate.json> [--json]
 ```
 
-인덱스 신선도 검사는 인덱스를 생성한 것과 동일한 `byeol-0.7.2-oracle` 바이너리로 실행해야 한다. PATH의 기본 `byeol`이 다르면 오라클 경로를 명시한다:
+`maeum index`는 Blood 빌더로 `skills.idx`를 직접 만들고, `maeum index --check`는 Blood로 현재 카탈로그 지문을 계산해 기존 인덱스와 비교한다(`fresh` 0 / `stale` 1). 일상 사용에 Rust 오라클(`byeol`)은 필요하지 않다.
+
+동결된 `byeol-0.7.2-oracle`과의 바이트/점수 패리티를 확인할 때만 오라클을 호출한다:
 
 ```sh
-MAEUM_BYEOL_BIN=/path/to/byeol-oracle maeum index --check
-# 또는
-maeum index --check --byeol /path/to/byeol-oracle
+maeum index --parity                       # MAEUM_BYEOL_BIN 또는 PATH의 byeol 사용
+maeum index --byeol /path/to/byeol-oracle  # 지정한 오라클로 패리티 검증
 ```
 
 종료 코드: 0 정상(pending 포함), 1 실패, 2 사용법 오류.
