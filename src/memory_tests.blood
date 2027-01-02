@@ -559,6 +559,23 @@ test "update_seed_rich preserves rel and updates conditions" {
     }
 }
 
+test "trust promotion appends history only on success" {
+    provide { std.sys.MemFs } {
+        let _ = maeum.memory.store("/s", "T", "B", "learn", 1)?
+        let before = std.sys.Fs.read_text("/s/memory/history.jsonl")?
+        assert !maeum.memory.promote_trust("/s", "s_9999", 2)?
+        assert std.sys.Fs.read_text("/s/memory/history.jsonl")? == before
+
+        assert maeum.memory.promote_trust("/s", "s_0001", 3)?
+        let hist = std.sys.Fs.read_text("/s/memory/history.jsonl")?
+        assert hist.lines().len() == before.lines().len() + 1
+        assert hist.contains("\"at\":3")
+        assert hist.contains("\"kind\":\"trust_promoted\"")
+        assert hist.contains("\"ids\":[\"s_0001\"]")
+        assert hist.contains("\"note\":\"user_authored\"")
+    }
+}
+
 test "trust_defaults_to_external_and_promotes" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/s/memory/seeds")?

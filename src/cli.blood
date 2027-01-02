@@ -1307,7 +1307,7 @@ priv fn run_verify(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 nee
     }
 }
 
-priv fn run_trust(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn run_trust(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let list = false
     let trust_flag: Option<str> = .None
     let positional: Vec<str> = Vec.new()
@@ -1353,7 +1353,7 @@ priv fn run_trust(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
         return usage("trust needs --list or <seed-id> user_authored")
     }
     if value != "user_authored" { return usage("trust accepts only user_authored") }
-    let r: Result<bool, std.sys.IoError> = try maeum.memory.promote_trust(state, id)
+    let r: Result<bool, std.sys.IoError> = try maeum.memory.promote_trust(state, id, std.sys.Clock.now())
     match r {
         .Err(e) => {
             err("maeum: ${std.text.show(e)}")

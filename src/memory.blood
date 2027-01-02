@@ -432,7 +432,7 @@ pub fn effective_trust(s: maeum.memory.Seed) -> str {
     if s.trust == "" { "external_skill".clone() } else { s.trust.clone() }
 }
 
-pub fn promote_trust(state: str, id: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn promote_trust(state: str, id: str, now_ns: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     if !valid_seed_id(id) { return false }
     let path = std.path.join(seeds_dir(state), "${id}.json")
     let pv = read_opt(path)
@@ -461,6 +461,7 @@ pub fn promote_trust(state: str, id: str) -> bool needs { std.sys.Fs } fails { s
         trust: "user_authored".clone(),
     }
     write_seed(state, s2)?
+    append_history(state, "trust_promoted", [id.clone()].to_vec(), .None, "user_authored".clone(), now_ns)?
     true
 }
 
