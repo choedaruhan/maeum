@@ -1,0 +1,140 @@
+namespace maeum.catalog
+
+pub const SCHEMA_VERSION: u64 = 1
+pub const TOKENIZER_VERSION: str = "byeol-0.7.2-oracle"
+
+@derive(std.Eq, std.Show)
+pub struct SkillDoc {
+    pub id: str,
+    pub name: str,
+    pub description: str,
+    pub hidden: bool,
+    pub path: str,
+    pub id_tokens: Vec<str>,
+    pub name_tokens: Vec<str>,
+    pub alias_tokens: Vec<str>,
+    pub desc_tokens: Vec<str>,
+    pub desc_lower: str,
+    pub desc_token_count: u64,
+}
+
+pub struct Catalog {
+    pub catalog_fingerprint: str,
+    pub skills: Vec<SkillDoc>,
+}
+
+@derive(std.Json)
+priv struct RawSkill {
+    id: str,
+    name: str,
+    description: str,
+    hidden: bool,
+    path: str,
+    id_tokens: Vec<str>,
+    name_tokens: Vec<str>,
+    alias_tokens: Vec<str>,
+    desc_tokens: Vec<str>,
+    desc_lower: str,
+    desc_token_count: u64,
+}
+
+@derive(std.Json)
+priv struct RawIndex {
+    schema_version: u64,
+    tokenizer_version: str,
+    catalog_fingerprint: str,
+    generated_at: u64,
+    skills: Vec<RawSkill>,
+}
+
+pub fn parse_index(text: str) -> Result<Catalog, str> {
+    let raw: RawIndex = std.json.decode<RawIndex>(text) catch {
+        std.json.Bad { .. } => return .Err("bad_json".clone()),
+    }
+    if raw.schema_version != SCHEMA_VERSION {
+        return .Err("schema_version".clone())
+    }
+    if raw.tokenizer_version != TOKENIZER_VERSION {
+        return .Err("tokenizer_version".clone())
+    }
+    if raw.skills.len() == 0 {
+        return .Err("empty".clone())
+    }
+    let skills: Vec<SkillDoc> = Vec.new()
+    for s in raw.skills {
+        skills.push(SkillDoc {
+            id: s.id.clone(),
+            name: s.name.clone(),
+            description: s.description.clone(),
+            hidden: s.hidden,
+            path: s.path.clone(),
+            id_tokens: s.id_tokens.clone(),
+            name_tokens: s.name_tokens.clone(),
+            alias_tokens: s.alias_tokens.clone(),
+            desc_tokens: s.desc_tokens.clone(),
+            desc_lower: s.desc_lower.clone(),
+            desc_token_count: s.desc_token_count,
+        })
+    }
+    .Ok(Catalog {
+        catalog_fingerprint: raw.catalog_fingerprint,
+        skills,
+    })
+}
+
+pub fn index_path(state: str) -> str {
+    std.path.join(state, "cache/skills.idx")
+}
+
+pub fn load_index(state: str) -> Result<Catalog, str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let p = index_path(state)
+    let text = std.sys.Fs.read_text(p) catch {
+        std.Malformed { .. } => return .Err("bad_json".clone()),
+        std.sys.IoError { .. } => return .Err("io_error".clone()),
+    }
+    parse_index(text)
+}
+
+priv fn has_hangul_syllable(s: str) -> bool {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if b < 0x80 {
+            i += 1
+            continue
+        }
+        if b >= 0xEA && b <= 0xED && i + 2 < n {
+            let b1 = s.byte(i + 1)
+            let b2 = s.byte(i + 2)
+            if b == 0xEA {
+                // U+AC00 (EA B0 80) .. U+AFFF (EA BF BF)
+                if b1 >= 0xB0 && b1 <= 0xBF { return true }
+            } else if b == 0xEB || b == 0xEC {
+                // U+B000 (EB 80 80) .. U+CFFF (EC BF BF)
+                if b1 >= 0x80 && b1 <= 0xBF { return true }
+            } else if b == 0xED {
+                // U+D000 (ED 80 80) .. U+D7A3 (ED 9E A3)
+                if b1 >= 0x80 && b1 <= 0x9E {
+                    if b1 < 0x9E || b2 <= 0xA3 { return true }
+                }
+            }
+        }
+        if b >= 0xF0 {
+            i += 4
+        } else if b >= 0xE0 {
+            i += 3
+        } else if b >= 0xC0 {
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    false
+}
+
+pub fn is_english_keywords(q: str) -> bool {
+    let t = q.trim()
+    if t.len() == 0 { return false }
+    !has_hangul_syllable(t)
+}

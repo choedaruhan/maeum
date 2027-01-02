@@ -1,0 +1,104 @@
+namespace maeum.catalog
+
+priv fn mini_index(schema_version: str, tokenizer_version: str, skills: str) -> str {
+    "{\"catalog_fingerprint\":\"0000000000000000\",\"generated_at\":1,\"schema_version\":${schema_version},\"tokenizer_version\":\"${tokenizer_version}\",\"skills\":${skills}}"
+}
+
+priv fn mini_skill() -> str {
+    "{\"id\":\"demo\",\"name\":\"Demo\",\"description\":\"demo skill\",\"hidden\":false,\"path\":\"/skills/demo/SKILL.md\",\"id_tokens\":[\"demo\"],\"name_tokens\":[\"demo\"],\"alias_tokens\":[],\"desc_tokens\":[\"demo\",\"skill\"],\"desc_lower\":\"demo skill\",\"desc_token_count\":2}"
+}
+
+test "parse_index_reads_oracle_fixture" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("tests/fixtures/oracle/skills.idx")?
+        let parsed = maeum.catalog.parse_index(text)
+        match parsed {
+            .Ok(cat) => {
+                assert cat.skills.len() > 3000
+                assert cat.catalog_fingerprint.len() == 16
+                let first = cat.skills[0]
+                assert first.id_tokens.len() >= 1 || first.desc_tokens.len() >= 1
+                assert maeum.catalog.is_english_keywords("dark mode colors contrast")
+                assert !maeum.catalog.is_english_keywords("다크모드 색상이 이상해요")
+            }
+            .Err(_) => assert false,
+        }
+    }
+}
+
+test "parse_index_rejects_bad_header" {
+    let bad_json = maeum.catalog.parse_index("not json")
+    match bad_json { .Ok(_) => assert false, .Err(e) => assert e == "bad_json" }
+    let bad_schema = maeum.catalog.parse_index(mini_index("2", "byeol-0.7.2-oracle", "[${mini_skill()}]"))
+    match bad_schema { .Ok(_) => assert false, .Err(e) => assert e == "schema_version" }
+    let bad_tokenizer = maeum.catalog.parse_index(mini_index("1", "x", "[${mini_skill()}]"))
+    match bad_tokenizer { .Ok(_) => assert false, .Err(e) => assert e == "tokenizer_version" }
+    let empty = maeum.catalog.parse_index(mini_index("1", "byeol-0.7.2-oracle", "[]"))
+    match empty { .Ok(_) => assert false, .Err(e) => assert e == "empty" }
+    let missing_field = maeum.catalog.parse_index("{\"schema_version\":1,\"tokenizer_version\":\"byeol-0.7.2-oracle\"}")
+    match missing_field { .Ok(_) => assert false, .Err(e) => assert e == "bad_json" }
+}
+
+test "parse_index_reads_minimal_catalog_fields" {
+    let text = mini_index("1", "byeol-0.7.2-oracle", "[${mini_skill()}]")
+    let parsed = maeum.catalog.parse_index(text)
+    match parsed {
+        .Ok(cat) => {
+            assert cat.catalog_fingerprint == "0000000000000000"
+            assert cat.skills.len() == 1
+            let s = cat.skills[0]
+            assert s.id == "demo"
+            assert s.name == "Demo"
+            assert s.description == "demo skill"
+            assert s.hidden == false
+            assert s.path == "/skills/demo/SKILL.md"
+            assert s.id_tokens.len() == 1 && s.id_tokens[0] == "demo"
+            assert s.name_tokens.len() == 1
+            assert s.alias_tokens.len() == 0
+            assert s.desc_tokens.len() == 2 && s.desc_tokens[1] == "skill"
+            assert s.desc_lower == "demo skill"
+            assert s.desc_token_count == 2
+            assert maeum.catalog.SCHEMA_VERSION == 1
+            assert maeum.catalog.TOKENIZER_VERSION == "byeol-0.7.2-oracle"
+        }
+        .Err(_) => assert false,
+    }
+}
+
+test "index_path_joins_state_cache_skills_idx" {
+    assert maeum.catalog.index_path("/s") == "/s/cache/skills.idx"
+    assert maeum.catalog.index_path("/home/u/.maeum") == "/home/u/.maeum/cache/skills.idx"
+}
+
+test "load_index_reads_state_cache_and_propagates_parse_errors" {
+    provide { std.sys.MemFs } {
+        let good = mini_index("1", "byeol-0.7.2-oracle", "[${mini_skill()}]")
+        std.sys.Fs.make_dir_all("/s/cache")?
+        std.sys.write_text("/s/cache/skills.idx", good)?
+        let loaded = maeum.catalog.load_index("/s") catch { _ => .Err("io".clone()) }
+        match loaded {
+            .Ok(cat) => {
+                assert cat.skills.len() == 1
+                assert cat.skills[0].id == "demo"
+            }
+            .Err(_) => assert false,
+        }
+        std.sys.write_text("/s/cache/skills.idx", "not json")?
+        let broken = maeum.catalog.load_index("/s") catch { _ => .Err("io".clone()) }
+        match broken { .Ok(_) => assert false, .Err(e) => assert e == "bad_json" }
+        let missing = maeum.catalog.load_index("/none") catch { _ => .Err("io".clone()) }
+        match missing { .Ok(_) => assert false, .Err(_) => assert true }
+    }
+}
+
+test "is_english_keywords_trims_and_rejects_hangul_syllables" {
+    assert !maeum.catalog.is_english_keywords("")
+    assert !maeum.catalog.is_english_keywords("   \t\n ")
+    assert maeum.catalog.is_english_keywords("dark mode colors contrast")
+    assert maeum.catalog.is_english_keywords("  dark-mode_v2  ")
+    assert !maeum.catalog.is_english_keywords("다크모드")
+    assert !maeum.catalog.is_english_keywords("dark 모드")
+    assert !maeum.catalog.is_english_keywords("가")
+    assert !maeum.catalog.is_english_keywords("힣")
+    assert maeum.catalog.is_english_keywords("café")
+}
