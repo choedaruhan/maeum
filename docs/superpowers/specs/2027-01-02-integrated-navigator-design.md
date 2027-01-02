@@ -311,3 +311,8 @@ MVP에서 자르는 것: 전면 이식, TUI·그래픽 지도, `breathe` 자동 
 - `maeum find`/`maeum recall`/`maeum read`의 별칭 호환 범위, 기존 `byeoljari` eval/label 명령 이식 범위.
 - `skills.idx` 2~4MB JSON이 이 맥에서 `brief` p95 <50ms를 만족하는지 1단계 첫 주에 실측. 넘으면 바이너리 포맷(같은 헤더 3종 유지)으로.
 - 정정 cue 목록의 초기 값과 `execute.after` 툴 성공/실패 판정식은 실제 OpenCode 이벤트 모양을 보고 builder가 정한다(보상은 툴 성공/실패만 사용).
+
+## 9. 구현 편차 (Phase 1)
+
+- `brief` 핫패스는 인덱스 헤더(`schema_version`/`tokenizer_version`)만 검증한다. 라이브 카탈로그 지문의 신선도 검사는 핫패스 밖의 `maeum index --check`가 맡는다.
+- 신뢰 승격은 `maeum learn --trust user_authored` 대신 `maeum trust <id> user_authored`(또는 `maeum trust <id> --trust user_authored`)로 한다. 새 `learn` 출력의 기본 신뢰 등급은 `external_skill`이다.

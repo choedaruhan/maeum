@@ -111,6 +111,12 @@ maeum learn
 maeum recall "<query>" [--limit N] [--json] [--passive]
 maeum recall --id <id>
 maeum read <id> [--json]
+maeum brief "<query>" [--json | --format prompt] [--sid ID]
+maeum open <skill:ID|seed:ID> [--json] [--sid ID]
+maeum index [--check] [--byeol PATH]
+maeum trust --list
+maeum trust <seed-id> user_authored
+maeum voyage record --json '<record>'
 maeum seeds [--json]
 maeum eval [--file <path>] [--json]
 maeum verify <baseline.json> <candidate.json> [--json]
