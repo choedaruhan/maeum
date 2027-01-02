@@ -95,6 +95,13 @@ blood test
 blood build -o maeum
 ```
 
+## Modules
+
+- `src/catalog.blood` — `skills.idx` 리더, 질의 토크나이저, 스킬 BM25, 오라클 인덱스 실행 인자.
+- `src/brief.blood` — 고정 routes/stars 슬롯 조합과 `<maeum_context>` 포인터 블록 생성.
+- `src/constellation.blood` — 씨앗↔스킬 `helped_by` 근거와 `via` 표기.
+- `src/voyage.blood` — 항해 결과 해석과 `voyage.jsonl` 기록.
+
 ## Commands
 
 ```text
@@ -122,11 +129,19 @@ maeum eval [--file <path>] [--json]
 maeum verify <baseline.json> <candidate.json> [--json]
 ```
 
+인덱스 신선도 검사는 인덱스를 생성한 것과 동일한 `byeol-0.7.2-oracle` 바이너리로 실행해야 한다. PATH의 기본 `byeol`이 다르면 오라클 경로를 명시한다:
+
+```sh
+MAEUM_BYEOL_BIN=/path/to/byeol-oracle maeum index --check
+# 또는
+maeum index --check --byeol /path/to/byeol-oracle
+```
+
 종료 코드: 0 정상(pending 포함), 1 실패, 2 사용법 오류.
 
 ## v1 한계
 
-- 스킬 라우팅/로드 없음: 원본 스킬·문서는 학습 재료로 한 번 읽고, 완료 후 학습 브리프도 삭제된다.
+- 스킬 원문 자동 주입 없음: `brief`는 스킬 포인터만 추천하고, 원문은 `maeum open skill:<id>`로 명시적으로 읽는다. 원본 스킬·문서는 학습 재료로 한 번 읽고, 완료 후 학습 브리프도 삭제된다.
 - 원본 학습 자료 파일의 자동 삭제는 하지 않는다(사람 몫).
 - 구조 변경·자기 코드 수정 없음. judge/eval/label 없음.
 - Blood early pre-alpha: `std`만 사용하며 API가 바뀔 수 있다.
