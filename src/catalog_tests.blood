@@ -8,6 +8,78 @@ priv fn mini_skill() -> str {
     "{\"id\":\"demo\",\"name\":\"Demo\",\"description\":\"demo skill\",\"hidden\":false,\"path\":\"/skills/demo/SKILL.md\",\"id_tokens\":[\"demo\"],\"name_tokens\":[\"demo\"],\"alias_tokens\":[],\"desc_tokens\":[\"demo\",\"skill\"],\"desc_lower\":\"demo skill\",\"desc_token_count\":2}"
 }
 
+priv fn golden_weighted(v: std.json.Value) -> Option<Vec<(str, f64)>> {
+    match v {
+        .List { items } => {
+            let out: Vec<(str, f64)> = Vec.new()
+            for item in items.slice(0, items.len()) {
+                let token_value_opt: Option<std.json.Value> = try std.json.Value.at(item.clone(), 0)
+                let weight_value_opt: Option<std.json.Value> = try std.json.Value.at(item.clone(), 1)
+                let token_value = token_value_opt ?? return .None
+                let weight_value = weight_value_opt ?? return .None
+                let token = maeum.jsonutil.as_str(token_value) ?? return .None
+                let weight = maeum.jsonutil.as_f64(weight_value) ?? return .None
+                out.push((token, weight))
+            }
+            .Some(out)
+        }
+        _ => .None,
+    }
+}
+
+priv fn assert_weighted_eq(got: Vec<(str, f64)>, want: Vec<(str, f64)>) {
+    assert got.len() == want.len()
+    let i: u64 = 0
+    while i < got.len() {
+        assert got[i].0 == want[i].0
+        let delta = got[i].1 - want[i].1
+        assert delta < 0.000000001 && delta > -0.000000001
+        i += 1
+    }
+}
+
+test "tokenizer_matches_oracle_golden" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("tests/fixtures/oracle/tokenizer.jsonl")?
+        let docs: u64 = 0
+        let queries: u64 = 0
+        for line in text.lines() {
+            if line.trim().len() == 0 { continue }
+            let value = maeum.jsonutil.parse(line) ?? std.json.Value.Null
+            let kind = maeum.jsonutil.as_str(maeum.jsonutil.field(value.clone(), "kind")) ?? ""
+            let input = maeum.jsonutil.as_str(maeum.jsonutil.field(value.clone(), "input")) ?? ""
+            let want_tokens = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(value.clone(), "tokens")) ?? Vec.new()
+            assert maeum.catalog.tokenize(input.clone()) == want_tokens
+            if kind == "query" {
+                queries += 1
+                let plan = maeum.catalog.plan_query(input)
+                let want_weights = golden_weighted(maeum.jsonutil.field(value.clone(), "weights")) ?? Vec.new()
+                assert_weighted_eq(plan.weights.clone(), want_weights)
+                let want_units = maeum.jsonutil.field(value, "units")
+                match want_units {
+                    .List { items } => {
+                        assert plan.units.len() == items.len()
+                        let i: u64 = 0
+                        while i < items.len() {
+                            let want_unit = items[i].clone()
+                            let want_word = maeum.jsonutil.as_str(maeum.jsonutil.field(want_unit.clone(), "word")) ?? ""
+                            assert plan.units[i].word == want_word
+                            let want_unit_tokens = golden_weighted(maeum.jsonutil.field(want_unit, "tokens")) ?? Vec.new()
+                            assert_weighted_eq(plan.units[i].tokens.clone(), want_unit_tokens)
+                            i += 1
+                        }
+                    }
+                    _ => assert false,
+                }
+            } else {
+                docs += 1
+            }
+        }
+        assert docs == 27
+        assert queries == 400
+    }
+}
+
 test "parse_index_reads_oracle_fixture" {
     provide { std.sys.SystemFs } {
         let text = std.sys.Fs.read_text("tests/fixtures/oracle/skills.idx")?

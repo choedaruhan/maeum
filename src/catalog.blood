@@ -138,3 +138,334 @@ pub fn is_english_keywords(q: str) -> bool {
     if t.len() == 0 { return false }
     !has_hangul_syllable(t)
 }
+
+priv const STOP: [str; 53] = [
+    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are", "be",
+    "it", "this", "that", "my", "me", "i", "you", "we", "they", "use", "using", "좀", "이",
+    "그", "저", "것", "수", "등", "및", "그리고", "하지만", "하는", "하게", "해서", "으로", "에서",
+    "에게", "부터", "까지", "해줘", "해주세요", "알려줘", "보여줘", "만들어줘", "찾아줘", "도와줘",
+    "어때", "어떤", "어떻게",
+]
+
+priv const GENERIC_TERMS: [str; 17] = [
+    "best", "practice", "practices", "guide", "guides", "tips", "advanced", "complete",
+    "ultimate", "modern", "simple", "quick", "effective", "pro", "expert", "awesome", "great",
+]
+
+priv const CAPABILITY_LABELS: [(str, str); 17] = [
+    ("debugging", "debugging bug error crash"),
+    ("security", "security audit vulnerability"),
+    ("accessibility", "accessibility a11y"),
+    ("design", "design ui"),
+    ("animation", "animation motion"),
+    ("documents", "docs documentation document"),
+    ("research", "research literature"),
+    ("marketing", "marketing growth"),
+    ("science", "science scientific"),
+    ("browser", "browser automation"),
+    ("planning", "planning plan"),
+    ("refactor", "refactor simplify"),
+    ("review", "review"),
+    ("performance", "performance optimization"),
+    ("data", "data analysis"),
+    ("architecture", "architecture codebase"),
+    ("skill", "skill skills"),
+]
+
+priv const ABBREVIATIONS: [(str, str); 13] = [
+    ("api", "api endpoint rest graphql"),
+    ("ppt", "pptx slides presentation deck"),
+    ("pptx", "pptx slides presentation deck"),
+    ("pdf", "pdf document"),
+    ("excel", "xlsx spreadsheet"),
+    ("xls", "xlsx spreadsheet"),
+    ("word", "docx document"),
+    ("doc", "docx document"),
+    ("tdd", "tdd test-driven testing test"),
+    ("ui", "ui design interface"),
+    ("ux", "ux design usability"),
+    ("seo", "seo search optimization"),
+    ("mcp", "mcp server protocol"),
+]
+
+pub const DEFAULT_ALIASES: str = r#"{
+  "diagnosing-bugs": ["crash", "crashing", "blank screen", "white screen", "memory leak", "leak", "freeze", "frozen", "exception", "stack trace", "regression"],
+  "debugging-and-error-recovery": ["crash", "broken", "build failure", "memory leak", "blank screen", "regression"],
+  "performance-optimization": ["slow", "lag", "memory leak", "profiling", "speed", "bottleneck"],
+  "security-audit": ["bypass", "authorization", "authentication", "access control", "prompt injection", "path traversal", "xss", "csrf", "secrets", "vulnerability", "penetration test"],
+  "security-and-hardening": ["authorization", "authentication", "injection", "hardening", "owasp", "secrets", "access control"],
+  "last30days": ["reddit", "twitter", "x posts", "youtube", "tiktok", "hacker news", "social media", "trending", "sentiment", "community reaction", "news"],
+  "doc-coauthoring": ["meeting notes", "summarize notes", "proposal", "documentation", "outline", "spec"],
+  "writing-guidelines": ["proofread", "tone", "style", "docs review"],
+  "copy-editing": ["proofread", "awkward sentence", "edit copy"],
+  "animate": ["smooth scroll", "scroll animation", "motion", "transition"],
+  "choreograph": ["staggered animation", "sequence"],
+  "agent-browser": ["browser automation", "screenshot", "fill form", "cookies", "scrape", "login", "browser test"],
+  "browser-testing-with-devtools": ["browser test", "console errors", "viewport", "devtools"],
+  "webapp-testing": ["checkout flow", "end to end test", "browser test"],
+  "xlsx": ["excel", "spreadsheet", "csv"],
+  "pdf": ["extract text", "merge pdf", "pdf pages"],
+  "shipping-and-launch": ["rollback", "revert release", "bad deploy", "release"],
+  "ci-cd-and-automation": ["rollback", "pipeline", "release automation"],
+  "code-simplification": ["deduplicate", "repeated component", "simplify"],
+  "git-workflow-and-versioning": ["squash", "rebase", "atomic commits", "commit history", "git history"],
+  "graphify": ["codebase map", "dependency graph", "architecture map"],
+  "obsidian-cli": ["obsidian plugin", "vault search"],
+  "obsidian-bases": ["obsidian table", "bases"],
+  "json-canvas": ["obsidian canvas", "mind map"],
+  "defuddle": ["web clipper", "save webpage", "markdown extract"],
+  "mcp-builder": ["mcp server", "tool definition", "external api"],
+  "statistical-analysis": ["normal distribution", "statistical test"],
+  "timesfm-forecasting": ["time series forecasting"],
+  "pydeseq2": ["differential expression", "deseq2"],
+  "scanpy": ["single cell", "cell types", "clustering"],
+  "bulk-rnaseq": ["rna seq counts", "salmon", "star"],
+  "diffdock": ["ligand docking", "binding pose"],
+  "rdkit": ["smiles", "molecular properties"],
+  "esm": ["protein structure prediction", "protein folding"],
+  "tamarind": ["protein structure prediction", "alphafold"],
+  "impeccable": ["dark mode", "theme contrast", "design critique"],
+  "design-system": ["spacing", "design tokens", "typography scale"],
+  "ui-ux-pro-max": ["font pairing", "ui design"],
+  "design-taste-frontend": ["generic landing page", "ai looking page"],
+  "accessibility-engineering": ["keyboard navigation", "wcag", "screen reader"]
+}"#;
+
+pub struct QueryUnit {
+    pub word: str,
+    pub tokens: Vec<(str, f64)>,
+}
+
+pub struct QueryPlan {
+    pub weights: Vec<(str, f64)>,
+    pub units: Vec<QueryUnit>,
+}
+
+priv fn has_vowel(s: str) -> bool {
+    s.contains("a") || s.contains("e") || s.contains("i") || s.contains("o")
+        || s.contains("u") || s.contains("y")
+}
+
+priv fn push_unique(mut out: Vec<str>, value: str) {
+    if !out.contains(value.clone()) { out.push(value.clone()) }
+}
+
+priv fn push_stem(mut out: Vec<str>, stem: str) {
+    if std.text.char_count(stem.clone()) >= 3 && has_vowel(stem.clone()) {
+        push_unique(mut out, stem)
+    }
+}
+
+priv fn add_stem_variants(base: str, mut out: Vec<str>) {
+    let n = base.len()
+    let doubled = false
+    if std.text.char_count(base.clone()) >= 4 {
+        let last = base.byte(n - 1)
+        let prev = base.byte(n - 2)
+        if last == prev && std.text.is_ascii_alpha(last) && last != 'l' && last != 's' && last != 'z' {
+            push_stem(mut out, base[0..n - 1].clone())
+            doubled = true
+        }
+    }
+    push_stem(mut out, base.clone())
+    if !doubled && !base.ends_with("e") && has_vowel(base.clone()) {
+        let with_e = base.clone()
+        with_e.push("e")
+        push_stem(mut out, with_e)
+    }
+}
+
+priv fn has_ascii_digit(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() {
+        if std.text.is_ascii_digit(s.byte(i)) { return true }
+        i += 1
+    }
+    false
+}
+
+priv fn add_english_variants(word: str, mut out: Vec<str>) {
+    let n = word.len()
+    if n > 4 && word.ends_with("ies") {
+        let stem = word[0..n - 3].clone()
+        stem.push("y")
+        push_stem(mut out, stem)
+    }
+    if n > 4 && word.ends_with("ing") {
+        add_stem_variants(word[0..n - 3].clone(), mut out)
+    }
+    if n > 3 && word.ends_with("s") && !word.ends_with("ss") && !word.ends_with("ies") {
+        push_stem(mut out, word[0..n - 1].clone())
+        if n > 4 && (word.ends_with("ses") || word.ends_with("xes") || word.ends_with("zes")
+            || word.ends_with("ches") || word.ends_with("shes")) {
+            push_stem(mut out, word[0..n - 2].clone())
+        }
+    }
+    if n > 5 && word.ends_with("ed") {
+        add_stem_variants(word[0..n - 2].clone(), mut out)
+    }
+    if has_ascii_digit(word.clone()) {
+        let part = ""
+        let prev_digit = false
+        let has_prev = false
+        let i: u64 = 0
+        while i < word.len() {
+            let decoded = std.text.decode_char(word.clone(), i)
+            let digit = decoded.c >= '0' && decoded.c <= '9'
+            if has_prev && prev_digit != digit && part.len() > 0 {
+                if std.text.char_count(part.clone()) > 1 {
+                    push_unique(mut out, part.clone())
+                }
+                part.clear()
+            }
+            part.push_char(decoded.c)
+            prev_digit = digit
+            has_prev = true
+            i += decoded.len
+        }
+        if std.text.char_count(part.clone()) > 1 {
+            push_unique(mut out, part)
+        }
+    }
+}
+
+priv fn normalized_words(text: str) -> Vec<str> {
+    let normalized = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let decoded = std.text.decode_char(text.clone(), i)
+        if decoded.c == 0x0130 {
+            // Rust's full lowercase mapping expands İ to `i` + combining dot.
+            normalized.push("i")
+            if !normalized.ends_with(" ") { normalized.push(" ") }
+            i += decoded.len
+            continue
+        }
+        let c = std.text.lower_char(decoded.c)
+        if std.text.is_alphanumeric(c) {
+            normalized.push_char(c)
+        } else if !normalized.ends_with(" ") {
+            normalized.push(" ")
+        }
+        i += decoded.len
+    }
+    std.text.split_whitespace(normalized)
+}
+
+priv fn is_stop(word: str) -> bool {
+    for stop in STOP {
+        if stop == word { return true }
+    }
+    false
+}
+
+priv fn sort_weighted(move values: Vec<(str, f64)>) -> Vec<(str, f64)> {
+    values.sort_by { (a: (str, f64), b: (str, f64)) -> std.Ordering => a.0.cmp(b.0) }
+    values
+}
+
+pub fn tokenize(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for raw in normalized_words(text) {
+        if std.text.char_count(raw.clone()) < 2 || is_stop(raw.clone()) { continue }
+        push_unique(mut out, raw.clone())
+        add_english_variants(raw, mut out)
+    }
+    out.sort()
+    out
+}
+
+priv fn insert_token(mut tokens: Vec<(str, f64)>, token: str, weight: f64) {
+    let i: u64 = 0
+    while i < tokens.len() {
+        if tokens[i].0 == token {
+            if weight > tokens[i].1 { tokens[i].1 = weight }
+            return
+        }
+        i += 1
+    }
+    tokens.push((token.clone(), weight))
+}
+
+priv fn has_token(tokens: Vec<(str, f64)>, token: str) -> bool {
+    for pair in tokens {
+        if pair.0 == token { return true }
+    }
+    false
+}
+
+priv fn capability_expansion(label: str) -> Option<str> {
+    for pair in CAPABILITY_LABELS {
+        if pair.0 == label { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+pub fn plan_query(query: str) -> QueryPlan {
+    let body = query.clone()
+    let label_expansion = ""
+    let has_label = false
+    let colon: Option<u64> = try query.find(":")
+    match colon {
+        .Some(at) => {
+            let head = std.text.lower(query[0..at].trim())
+            let rest = query[at + 1..].trim()
+            if rest.len() > 0 {
+                match capability_expansion(head) {
+                    .Some(expansion) => {
+                        label_expansion = expansion
+                        body = rest.clone()
+                        has_label = true
+                    }
+                    .None => {}
+                }
+            }
+        }
+        .None => {}
+    }
+
+    let units: Vec<QueryUnit> = Vec.new()
+    for word in normalized_words(body) {
+        if word.len() == 0 || is_stop(word.clone()) || std.text.char_count(word.clone()) < 2 { continue }
+        let tokens: Vec<(str, f64)> = Vec.new()
+        insert_token(mut tokens, word.clone(), 1.0)
+        let variants: Vec<str> = Vec.new()
+        add_english_variants(word.clone(), mut variants)
+        for token in variants {
+            insert_token(mut tokens, token, 1.0)
+        }
+        units.push(QueryUnit { word: word.clone(), tokens: tokens.clone() })
+    }
+
+    for pair in ABBREVIATIONS {
+        let expansions = tokenize(pair.1.clone())
+        let i: u64 = 0
+        while i < units.len() {
+            if has_token(units[i].tokens.clone(), pair.0.clone()) {
+                for token in expansions.clone() {
+                    insert_token(mut units[i].tokens, token, 1.0)
+                }
+            }
+            i += 1
+        }
+    }
+    let i: u64 = 0
+    while i < units.len() {
+        units[i].tokens = sort_weighted(move units[i].tokens.clone())
+        i += 1
+    }
+
+    let weights: Vec<(str, f64)> = Vec.new()
+    if has_label {
+        for token in tokenize(label_expansion) {
+            insert_token(mut weights, token, 0.6)
+        }
+    }
+    for unit in units.clone() {
+        if GENERIC_TERMS.to_vec().contains(unit.word.clone()) { continue }
+        for pair in unit.tokens {
+            insert_token(mut weights, pair.0.clone(), pair.1)
+        }
+    }
+    QueryPlan { weights: sort_weighted(move weights), units }
+}
