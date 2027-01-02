@@ -90,7 +90,7 @@ pub fn load_index(state: str) -> Result<Catalog, str> needs { std.sys.Fs } fails
     let p = index_path(state)
     let text = std.sys.Fs.read_text(p) catch {
         std.Malformed { .. } => return .Err("bad_json".clone()),
-        std.sys.IoError { .. } => return .Err("io_error".clone()),
+        _ => ?,
     }
     parse_index(text)
 }

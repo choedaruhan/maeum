@@ -75,7 +75,7 @@ test "load_index_reads_state_cache_and_propagates_parse_errors" {
         let good = mini_index("1", "byeol-0.7.2-oracle", "[${mini_skill()}]")
         std.sys.Fs.make_dir_all("/s/cache")?
         std.sys.write_text("/s/cache/skills.idx", good)?
-        let loaded = maeum.catalog.load_index("/s") catch { _ => .Err("io".clone()) }
+        let loaded = try { maeum.catalog.load_index("/s")? } catch { std.sys.IoError { .. } => .Err("raised_io".clone()) }
         match loaded {
             .Ok(cat) => {
                 assert cat.skills.len() == 1
@@ -84,10 +84,10 @@ test "load_index_reads_state_cache_and_propagates_parse_errors" {
             .Err(_) => assert false,
         }
         std.sys.write_text("/s/cache/skills.idx", "not json")?
-        let broken = maeum.catalog.load_index("/s") catch { _ => .Err("io".clone()) }
+        let broken = try { maeum.catalog.load_index("/s")? } catch { std.sys.IoError { .. } => .Err("raised_io".clone()) }
         match broken { .Ok(_) => assert false, .Err(e) => assert e == "bad_json" }
-        let missing = maeum.catalog.load_index("/none") catch { _ => .Err("io".clone()) }
-        match missing { .Ok(_) => assert false, .Err(_) => assert true }
+        let missing = try { maeum.catalog.load_index("/none")? } catch { std.sys.IoError { .. } => .Err("raised_io".clone()) }
+        match missing { .Ok(_) => assert false, .Err(e) => assert e == "raised_io" }
     }
 }
 
