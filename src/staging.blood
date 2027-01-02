@@ -34,6 +34,7 @@ pub struct StagedSeed {
     pub recent_recalls: Vec<u64>,
     pub when: Vec<str> = [],
     pub unless: Vec<str> = [],
+    pub trust: str = "",
     @std.Json(rename: "_ratchet")
     pub ratchet: RatchetMeta,
 }
@@ -221,6 +222,10 @@ pub fn write_staged(state: str, s: StagedSeed) -> () needs { std.sys.Fs } fails 
 }
 
 pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u64) -> StagedSeed needs { std.sys.Fs } fails { std.sys.IoError } {
+    stage_draft_with_trust(state, d, source, "", now_ns)?
+}
+
+pub fn stage_draft_with_trust(state: str, d: maeum.model.SeedDraft, source: str, trust: str, now_ns: u64) -> StagedSeed needs { std.sys.Fs } fails { std.sys.IoError } {
     let id = format_cand_id(max_existing_cand_num(state) + 1)
     let clean_cues: Vec<str> = Vec.new()
     for c in d.cues {
@@ -257,6 +262,7 @@ pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u6
         recent_recalls: Vec.new(),
         when: maeum.memory.clean_phrases(d.when),
         unless: maeum.memory.clean_phrases(d.unless),
+        trust: trust.clone(),
         ratchet: RatchetMeta {
             state: "staged".clone(),
             created_at: now_ns,
@@ -275,9 +281,13 @@ pub fn stage_draft(state: str, d: maeum.model.SeedDraft, source: str, now_ns: u6
 }
 
 pub fn stage_many(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, now_ns: u64) -> Vec<StagedSeed> needs { std.sys.Fs } fails { std.sys.IoError } {
+    stage_many_with_trust(state, drafts, source, "", now_ns)?
+}
+
+pub fn stage_many_with_trust(state: str, drafts: Vec<maeum.model.SeedDraft>, source: str, trust: str, now_ns: u64) -> Vec<StagedSeed> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<StagedSeed> = Vec.new()
     for d in drafts {
-        out.push(stage_draft(state, d, source, now_ns)?)
+        out.push(stage_draft_with_trust(state, d, source, trust, now_ns)?)
     }
     out
 }
@@ -327,6 +337,7 @@ priv fn seed_of(s: StagedSeed, id: str) -> maeum.memory.Seed {
         recent_recalls: Vec.new(),
         when: s.when.clone(),
         unless: s.unless.clone(),
+        trust: s.trust.clone(),
     }
 }
 
@@ -613,6 +624,7 @@ pub fn promote_candidate(state: str, s: StagedSeed, now_ns: u64) -> Option<str> 
         recent_recalls: s.recent_recalls.clone(),
         when: s.when.clone(),
         unless: s.unless.clone(),
+        trust: s.trust.clone(),
     }
     maeum.memory.write_seed(state, normal)?
     maeum.memory.append_history(state, "seed_promoted", [new_id.clone(), s.id.clone()].to_vec(), .None, s.ratchet.source.clone(), now_ns)?
@@ -685,6 +697,7 @@ pub fn check_all(state: str, promote_ready: bool, now_ns: u64) -> StagingSummary
                 recent_recalls: s.recent_recalls.clone(),
                 when: s.when.clone(),
                 unless: s.unless.clone(),
+                trust: s.trust.clone(),
                 ratchet: RatchetMeta {
                     state: "probation".clone(),
                     created_at: s.ratchet.created_at,
@@ -779,6 +792,7 @@ pub fn check_all(state: str, promote_ready: bool, now_ns: u64) -> StagingSummary
                     recent_recalls: s.recent_recalls.clone(),
                     when: s.when.clone(),
                     unless: s.unless.clone(),
+                    trust: s.trust.clone(),
                     ratchet: RatchetMeta {
                         state: s.ratchet.state.clone(),
                         created_at: s.ratchet.created_at,

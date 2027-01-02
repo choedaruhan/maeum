@@ -936,3 +936,65 @@ test "sleep update op carries when unless and link rel" {
         assert all[0].links[0].rel == "contrasts"
     }
 }
+
+test "non-direct cycle response stages seed trust and promotes it" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Empty, std.sys.Process.Test } {
+        let p = maeum.policy.default_policy("/h")
+        let resp = r#"{"cycle":1,"mode":"breathe","journal":[],"candidates":[],"seeds":[{"title":"Staged T","body":"B"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(resp)) } {
+            let o = maeum.cycle.breathe_with_direct("/s", p, .None, false)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        assert maeum.memory.count("/s") == 0
+        let staged = maeum.staging.load_staged("/s")?
+        assert staged.len() == 1
+        assert staged[0].trust == "agent_observed"
+        let raw = std.sys.Fs.read_text("/s/memory/staging/seeds/${staged[0].id}.json")?
+        assert raw.contains("\"trust\":\"agent_observed\"")
+        let promoted = maeum.staging.promote_candidate("/s", staged[0].clone(), 10)?
+        match promoted {
+            .Some(id) => {
+                let _ = id
+                let all = maeum.memory.load_all("/s")?
+                assert all.len() == 1
+                assert all[0].trust == "agent_observed"
+            }
+            .None => assert false,
+        }
+
+        let _ = maeum.memory.store("/t", "legacy", "b", "learn", 1)?
+        provide { maeum.thinker.Thinker.Fake(.None) } {
+            let _ = maeum.cycle.sleep("/t", p)?
+        }
+        let sresp = r#"{"cycle":1,"mode":"sleep","journal":[],"candidates":[],"seeds":[{"title":"Staged S","body":"B"}]}"#
+        provide { maeum.thinker.Thinker.Fake(.Some(sresp)) } {
+            let o = maeum.cycle.sleep_with_direct("/t", p, false)?
+            assert o == .Done { applied: 0, rejected: 0 }
+        }
+        let staged_s = maeum.staging.load_staged("/t")?
+        assert staged_s.len() == 1
+        assert staged_s[0].trust == "external_skill"
+        let promoted_s = maeum.staging.promote_candidate("/t", staged_s[0].clone(), 10)?
+        match promoted_s {
+            .Some(id) => {
+                let _ = id
+                let all = maeum.memory.load_all("/t")?
+                assert all.len() == 2
+                assert all[1].trust == "external_skill"
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "legacy staged seed json without trust decodes as empty trust" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/old/memory/staging/seeds")?
+        std.sys.write_text("/old/memory/staging/seeds/cand_1.json", r#"{"id":"cand_1","title":"Old","body":"B","created_at":1,"source":"learn","hits":0,"importance":2,"tone":0,"last_recalled_at":null,"cues":[],"links":[],"schema_version":2,"recent_recalls":[],"_ratchet":{"state":"staged","created_at":1,"expires_at":0,"exposed":0,"opened":0,"positive":0,"negative":0,"last_checked_at":0,"source":"learn"}}"#)?
+        let old = maeum.staging.load_staged_one("/old", "cand_1")
+        match old {
+            .Some(v) => assert v.trust == "",
+            .None => assert false,
+        }
+    }
+}

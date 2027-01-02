@@ -924,12 +924,12 @@ priv fn trust_for_source(state: str, source: str) -> str needs { std.sys.Fs } fa
 }
 
 priv fn store_response_seeds(state: str, p: maeum.policy.Policy, seeds: Vec<maeum.model.SeedDraft>, source: str, now: u64, direct: bool) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let trust = trust_for_source(state, source)?
     if !direct {
-        let staged = maeum.staging.stage_many(state, seeds, source, now)?
+        let staged = maeum.staging.stage_many_with_trust(state, seeds, source, trust, now)?
         let _ = staged
         return 0
     }
-    let trust = trust_for_source(state, source)?
     let created = maeum.memory.store_many_with_trust(state, seeds, source, trust, now)?
     let protect: Vec<str> = Vec.new()
     for c in created {
