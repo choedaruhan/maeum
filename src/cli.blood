@@ -919,7 +919,7 @@ priv fn run_brief(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 need
     0
 }
 
-priv fn run_find(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn run_find(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let json = false
     let skills_mode = false
     let limit: u64 = 5
@@ -968,13 +968,18 @@ priv fn run_find(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs
     }
     let hits = maeum.catalog.rank(catalog, query.clone(), limit)
     let stars: Vec<FindStarJson> = Vec.new()
+    let star_ids: Vec<str> = Vec.new()
     for hit in hits {
+        let sid_clean = maeum.brief.sanitize_pointer(hit.id, 80)
+        star_ids.push(sid_clean.clone())
         stars.push(FindStarJson {
-            id: maeum.brief.sanitize_pointer(hit.id, 80),
+            id: sid_clean,
             name: maeum.brief.sanitize_pointer(hit.name, 80),
             description: maeum.brief.sanitize_pointer(hit.description, 100),
         })
     }
+    let now = std.sys.Clock.now()
+    let _: () = maeum.telemetry.log_find_exposed(state, session_sid(.None), query.clone(), limit, star_ids, now) catch { _ => () }
     if json {
         let outv = FindJson { query: query.clone(), stars }
         let text = std.json.encode<FindJson>(outv)

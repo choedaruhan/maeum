@@ -758,6 +758,13 @@ test "find_skills_queries_catalog_and_rejects_korean" {
             }
             _ => assert false,
         }
+        let tel = std.sys.Fs.read_text("/st/telemetry/telemetry.jsonl")?
+        assert tel.contains("\"ev\":\"find_exposed\"")
+        assert !tel.contains("dark mode colors")
+        let ev = maeum.jsonutil.parse(tel.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(ev.clone(), "q_len")) ?? 0) == 3
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(ev.clone(), "limit")) ?? 0) == 5
+        assert (maeum.jsonutil.as_str_vec(maeum.jsonutil.field(ev, "star_ids")) ?? Vec.new()) == ["demo"]
 
         std.sys.Stdio.Capture.clear_stdout()
         assert maeum.cli.run(["maeum", "find", "--skills", "dark", "mode"].to_vec()) == 0
