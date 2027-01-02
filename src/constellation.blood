@@ -1,0 +1,62 @@
+namespace maeum.constellation
+
+@derive(std.Eq, std.Show)
+pub struct Evidence {
+    pub helped: u64,
+    pub exposed: u64,
+}
+
+pub fn via_text(seed_id: str, ev: Evidence) -> str {
+    "via: ${seed_id}, ${ev.helped}회 성공"
+}
+
+pub fn parse_evidence_text(text: str, seed_id: str, skill_id: str) -> Option<Evidence> {
+    let cur: Option<Evidence> = .None
+    for line in text.lines() {
+        let v = match maeum.jsonutil.parse(line) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let op = match maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "op")) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let sid = match maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "seed_id")) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        let kid = match maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "skill_id")) {
+            .Some(x) => x,
+            .None => continue,
+        }
+        if sid != seed_id || kid != skill_id { continue }
+        if op == "archive" {
+            cur = .None
+            continue
+        }
+        if op == "link" {
+            let kind = match maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "kind")) {
+                .Some(x) => x,
+                .None => continue,
+            }
+            if kind != "helped_by" { continue }
+            let helped = match maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "helped")) {
+                .Some(x) => x,
+                .None => continue,
+            }
+            let exposed = match maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "exposed")) {
+                .Some(x) => x,
+                .None => continue,
+            }
+            cur = .Some(Evidence { helped, exposed })
+        }
+    }
+    cur
+}
+
+pub fn helped_by(state: str, seed_id: str, skill_id: str) -> Option<Evidence> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.join(state, "state/constellation.jsonl")
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return .None }
+    let text = std.sys.Fs.read_text(path) catch { _ => return .None }
+    parse_evidence_text(text, seed_id, skill_id)
+}

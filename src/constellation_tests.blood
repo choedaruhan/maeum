@@ -1,0 +1,52 @@
+namespace maeum.constellation
+
+test "evidence_requires_active_matching_link_and_visible_route" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s/state")?
+        let lines = std.text.join([
+            "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_0042\",\"skill_id\":\"skill-a\",\"helped\":2,\"exposed\":3}",
+            "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_0042\",\"skill_id\":\"skill-b\",\"helped\":1,\"exposed\":1}",
+            "{\"op\":\"link\",\"kind\":\"avoid_for\",\"seed_id\":\"s_0042\",\"skill_id\":\"skill-a\",\"helped\":9,\"exposed\":9}",
+            "{\"op\":\"archive\",\"kind\":\"helped_by\",\"seed_id\":\"s_0042\",\"skill_id\":\"skill-b\"}",
+            "not json",
+        ], "\n")
+        std.sys.write_text("/s/state/constellation.jsonl", "${lines}\n")?
+        let a = maeum.constellation.helped_by("/s", "s_0042", "skill-a")?
+        match a {
+            .Some(ev) => {
+                assert ev == maeum.constellation.Evidence { helped: 2, exposed: 3 }
+                assert maeum.constellation.via_text("s_0042", ev) == "via: s_0042, 2회 성공"
+            }
+            .None => assert false,
+        }
+        let b = maeum.constellation.helped_by("/s", "s_0042", "skill-b")?
+        match b { .None => {}, .Some(_) => assert false }
+        let missing = maeum.constellation.helped_by("/s", "s_9999", "skill-a")?
+        match missing { .None => {}, .Some(_) => assert false }
+        let absent = maeum.constellation.helped_by("/empty", "s_0042", "skill-a")?
+        match absent { .None => {}, .Some(_) => assert false }
+    }
+}
+
+test "evidence_folds_latest_link_and_archive_order" {
+    let text = std.text.join([
+        "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_1\",\"skill_id\":\"sk\",\"helped\":1,\"exposed\":2}",
+        "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_1\",\"skill_id\":\"sk\",\"helped\":4,\"exposed\":5}",
+        "{\"op\":\"link\",\"kind\":\"helped_by\",\"seed_id\":\"s_2\",\"skill_id\":\"sk\",\"helped\":8,\"exposed\":9}",
+    ], "\n")
+    let got = maeum.constellation.parse_evidence_text(text, "s_1", "sk")
+    match got {
+        .Some(ev) => assert ev == maeum.constellation.Evidence { helped: 4, exposed: 5 },
+        .None => assert false,
+    }
+    let archived = "${text}\n{\"op\":\"archive\",\"kind\":\"helped_by\",\"seed_id\":\"s_1\",\"skill_id\":\"sk\"}\n"
+    match maeum.constellation.parse_evidence_text(archived, "s_1", "sk") {
+        .None => {},
+        .Some(_) => assert false,
+    }
+    let wrong_kind = "{\"op\":\"link\",\"kind\":\"avoid_for\",\"seed_id\":\"s_1\",\"skill_id\":\"sk\",\"helped\":9,\"exposed\":9}"
+    match maeum.constellation.parse_evidence_text(wrong_kind, "s_1", "sk") {
+        .None => {},
+        .Some(_) => assert false,
+    }
+}
