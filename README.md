@@ -120,6 +120,7 @@ maeum recall --id <id>
 maeum read <id> [--json]
 maeum brief "<query>" [--json | --format prompt] [--sid ID]
 maeum find --skills "<english keywords>" [--limit N] [--json]
+maeum stats [--json]
 maeum open <skill:ID|seed:ID> [--json] [--sid ID]
 maeum index [--check] [--byeol PATH]
 maeum trust --list

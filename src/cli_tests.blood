@@ -787,3 +787,50 @@ test "find_skills_reports_missing_or_stale_catalog" {
         assert std.sys.Stdio.Capture.stderr_text()? == "maeum: catalog_stale\n"
     }
 }
+
+test "stats_summarizes_telemetry_and_voyages" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Fs.make_dir_all("/st/telemetry")?
+        let tel = std.text.join([
+            "{\"ts\":1,\"ev\":\"brief_exposed\",\"sid\":\"s\",\"q_len\":3,\"route_ids\":[],\"star_ids\":[\"demo\"],\"star_skip\":\"non_english\"}",
+            "{\"ts\":2,\"ev\":\"find_exposed\",\"sid\":\"cli\",\"q_len\":2,\"limit\":5,\"star_ids\":[\"demo\",\"other\"]}",
+            "{\"ts\":3,\"ev\":\"find_exposed\",\"sid\":\"cli\",\"q_len\":1,\"limit\":5,\"star_ids\":[]}",
+            "{\"ts\":4,\"ev\":\"star_opened\",\"sid\":\"s\",\"id\":\"demo\",\"via\":\"open\"}",
+            "{\"ts\":5,\"ev\":\"seed_opened\",\"sid\":\"s\",\"id\":\"s_0001\",\"via\":\"read\"}",
+            "not json",
+        ], "\n")
+        std.sys.write_text("/st/telemetry/telemetry.jsonl", "${tel}\n")?
+        let voy = std.text.join([
+            "{\"sid\":\"s\",\"outcome\":\"helped\"}",
+            "{\"sid\":\"s\",\"outcome\":\"hurt\"}",
+            "{\"sid\":\"s\",\"outcome\":\"neutral\"}",
+            "{\"sid\":\"s\",\"outcome\":\"unused\"}",
+            "not json",
+        ], "\n")
+        std.sys.write_text("/st/telemetry/voyage.jsonl", "${voy}\n")?
+        std.sys.Stdio.Capture.clear_stdout()
+
+        assert maeum.cli.run(["maeum", "stats"].to_vec()) == 0
+        let text = std.sys.Stdio.Capture.stdout_text()?
+        assert text.contains("briefs: 1 (non_english: 1)")
+        assert text.contains("finds: 2 (empty: 1)")
+        assert text.contains("stars exposed: 3")
+        assert text.contains("opens: stars 1, seeds 1")
+        assert text.contains("voyages: 4 (helped 1, hurt 1, neutral 1, unused 1)")
+
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "stats", "--json"].to_vec()) == 0
+        let v = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "briefs")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "brief_non_english")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "finds")) ?? 0) == 2
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "find_empty")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "stars_exposed")) ?? 0) == 3
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "star_opens")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "seed_opens")) ?? 0) == 1
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v.clone(), "voyages")) ?? 0) == 4
+        assert (maeum.jsonutil.as_u64(maeum.jsonutil.field(v, "helped")) ?? 0) == 1
+    }
+}
