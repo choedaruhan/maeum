@@ -594,19 +594,41 @@ priv fn load_aliases(home: str) -> std.Map<str, Vec<str>> needs { std.sys.Env, s
     map
 }
 
-/// Rust `str::to_lowercase` (full Unicode lowercase): simple per-scalar mapping
-/// plus the unconditional `İ` -> `i` + combining dot expansion.
+priv fn is_cased(c: std.text.Char) -> bool {
+    std.text.lower_char(c) != c || std.text.upper_char(c) != c
+}
+
+/// Rust `str::to_lowercase` (full Unicode lowercase): simple per-scalar mapping,
+/// the unconditional `İ` -> `i` + combining dot expansion, and Greek Final_Sigma.
 pub fn full_lowercase(s: str) -> str {
     let out = ""
     let i: u64 = 0
+    let prev_c = std.text.Char(0u32)
+    let has_prev = false
     while i < s.len() {
         let decoded = std.text.decode_char(s.clone(), i)
         if decoded.c == 0x0130 {
             out.push("i")
             out.push_char(std.text.Char(0x0307))
+        } else if decoded.c == 0x03A3 {
+            let prev_cased = has_prev && is_cased(prev_c)
+            let next_pos = i + decoded.len
+            let next_cased = if next_pos < s.len() {
+                let next = std.text.decode_char(s.clone(), next_pos)
+                is_cased(next.c)
+            } else {
+                false
+            }
+            if prev_cased && !next_cased {
+                out.push_char(std.text.Char(0x03C2))
+            } else {
+                out.push_char(std.text.Char(0x03C3))
+            }
         } else {
             out.push_char(std.text.lower_char(decoded.c))
         }
+        prev_c = decoded.c
+        has_prev = true
         i += decoded.len
     }
     out

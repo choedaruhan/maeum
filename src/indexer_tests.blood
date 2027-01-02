@@ -210,6 +210,10 @@ test "aliases_and_full_lowercase" {
         let dot = ""
         std.text.push_char(mut dot, std.text.Char(0x0307))
         assert maeum.indexer.full_lowercase("İSTANBUL") == "i${dot}stanbul"
+        let final_sigma = ""
+        std.text.push_char(mut final_sigma, std.text.Char(0x03C2))
+        assert maeum.indexer.full_lowercase("ΟΔΟΣ") == "οδο${final_sigma}"
+        assert maeum.indexer.full_lowercase("ΣΟΦΟΣ") == "σοφο${final_sigma}"
 
         std.sys.Fs.make_dir_all("/home")?
         std.sys.Env.Test.set("BYEOL_ALIASES", "/home/aliases.json")
