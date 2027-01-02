@@ -1,0 +1,229 @@
+namespace maeum.indexer
+
+priv fn by_id(rows: Vec<maeum.catalog.SkillDoc>, id: str) -> maeum.catalog.SkillDoc {
+    for row in rows {
+        if row.id == id { return row.clone() }
+    }
+    assert false
+    rows[0].clone()
+}
+
+test "blood_build_matches_oracle_fixture_bytes" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let fixture = std.sys.Fs.read_text("tests/fixtures/oracle/skills.idx")?
+        let value = maeum.jsonutil.parse(fixture.clone()) ?? std.json.Value.Null
+        let generated_at = maeum.jsonutil.as_u64(maeum.jsonutil.field(value.clone(), "generated_at")) ?? 0
+        let want_fp = maeum.jsonutil.as_str(maeum.jsonutil.field(value, "catalog_fingerprint")) ?? ""
+        let cwd = std.sys.Fs.resolve(".")?
+        let home = std.sys.Env.var("HOME") ?? "."
+        let (text, rows) = maeum.indexer.build_index(generated_at, cwd, home, Vec.new())
+        assert maeum.indexer.fingerprint(rows.clone()) == want_fp
+        assert rows.len() == 3137
+        assert text == fixture
+
+        // Building through the identical roots with an explicit generated_at is byte-identical too.
+        let (roots, _warnings) = maeum.indexer.default_roots_with_warnings(cwd.clone(), home.clone())
+        let rebuilt = maeum.indexer.build(maeum.indexer.load_skills(roots, cwd, home), generated_at, "/ignored")
+        assert rebuilt == fixture
+    }
+}
+
+test "root_priority_and_duplicate_ids" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/r1/dup")?
+        std.sys.Fs.make_dir_all("/r2/dup")?
+        std.sys.write_text("/r1/dup/SKILL.md", "---\nname: First\ndescription: first description\n---\nbody\n")?
+        std.sys.write_text("/r2/dup/SKILL.md", "---\nname: Second\ndescription: second description\n---\nbody\n")?
+        std.sys.write_text("/r1/flat-note.md", "---\nname: Flat Note\ndescription: flat description\n---\nbody\n")?
+
+        let rows = maeum.indexer.load_skills(["/r1", "/r2"].to_vec(), "/work", "/home")
+        assert rows.len() == 2
+        assert rows[0].id == "dup"
+        assert rows[0].name == "Second"
+        assert rows[0].description == "second description"
+        assert rows[0].path == "/r2/dup/SKILL.md"
+        assert rows[0].alias_tokens.len() == 0
+        assert rows[1].id == "flat-note"
+        assert rows[1].name == "Flat Note"
+        assert rows[1].path == "/r1/flat-note.md"
+        assert rows[1].id_tokens == ["flat", "note"].to_vec()
+        assert rows[1].desc_token_count == 2
+        assert rows[1].desc_lower == "flat description"
+
+        // Later roots win for the same id; reversing them flips the winner.
+        let reversed = maeum.indexer.load_skills(["/r2", "/r1"].to_vec(), "/work", "/home")
+        assert reversed[0].name == "First"
+        assert reversed[0].path == "/r1/dup/SKILL.md"
+    }
+}
+
+test "default_roots_follow_opencode_precedence_and_config" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        for dir in [
+            "/home/.claude/skills",
+            "/work/.claude/skills",
+            "/home/.agents/skills",
+            "/work/.agents/skills",
+            "/home/.config/opencode/skills",
+            "/work/.opencode/skills",
+            "/work/team-skills",
+            "/home/global-skills",
+            "/work/nested",
+        ] {
+            std.sys.Fs.make_dir_all(dir)?
+        }
+        std.sys.write_text("/home/.config/opencode/opencode.jsonc", r#"{
+  // global config with URL that must be ignored
+  "$schema": "https://opencode.ai/config.json",
+  "skills": ["~/global-skills", "https://example.com/skills", "./missing",],
+}"#)?
+        let project_config = r#"{
+  /* block comment */ "skills": { "paths": ["./team-skills", "./team-skills", "https://example.com/x",], "urls": ["https://example.com/y"] },
+}"#
+        std.sys.write_text("/work/opencode.json", "\u{feff}${project_config}")?
+        std.sys.write_text("/work/.opencode/opencode.json", r#"{"skills": ["./nested"]}"#)?
+
+        let (roots, warnings) = maeum.indexer.default_roots_with_warnings("/work", "/home")
+        assert warnings.len() == 0
+        assert roots.contains("/home/global-skills".clone())
+        assert roots.contains("/work/team-skills".clone())
+        assert roots == [
+            "/home/.claude/skills",
+            "/work/.claude/skills",
+            "/home/.agents/skills",
+            "/work/.agents/skills",
+            "/home/.config/opencode/skills",
+            "/work/.opencode/skills",
+            "/home/global-skills",
+            "/work/team-skills",
+            "/work/nested",
+        ].to_vec()
+
+        // BYEOL_SKILLS overrides default roots, even with paths that do not exist yet.
+        std.sys.Env.Test.set("BYEOL_SKILLS", "/custom/a:/custom/b")
+        let (override_roots, override_warnings) = maeum.indexer.default_roots_with_warnings("/work", "/home")
+        assert override_roots == ["/custom/a", "/custom/b"].to_vec()
+        assert override_warnings.len() == 0
+    }
+}
+
+test "walk_skips_hidden_symlink_node_modules_and_deep_files" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/root/.hidden-skill")?
+        std.sys.Fs.make_dir_all("/root/node_modules/pkg")?
+        std.sys.Fs.make_dir_all("/root/actual")?
+        std.sys.Fs.make_dir_all("/root/a/b/c/d/e")?
+        std.sys.Fs.make_dir_all("/root/a/b/c/d/e/f")?
+        std.sys.write_text("/root/.hidden-skill/SKILL.md", "---\nname: Hidden\n---\n")?
+        std.sys.write_text("/root/node_modules/pkg/SKILL.md", "---\nname: Pkg\n---\n")?
+        std.sys.write_text("/root/actual/SKILL.md", "---\nname: Actual\n---\n")?
+        std.sys.write_text("/root/a/b/c/d/e/SKILL.md", "---\nname: Depth5\n---\n")?
+        std.sys.write_text("/root/a/b/c/d/e/f/SKILL.md", "---\nname: Depth6\n---\n")?
+        std.sys.write_text("/root/SKILL.md", "---\nname: RootFile\n---\n")?
+        std.sys.write_text("/root/flat.md", "---\nname: Flat\n---\n")?
+        std.sys.Fs.symlink("/root/actual", "/root/link")?
+
+        let files = maeum.indexer.discover_skill_files("/root")
+        let ids: Vec<str> = Vec.new()
+        for f in files { ids.push(f.id.clone()) }
+        ids.sort()
+        assert ids == ["actual", "e", "flat"].to_vec()
+
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert rows.len() == 3
+    }
+}
+
+test "frontmatter_scalars_and_hidden_flags" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/root/folded")?
+        std.sys.Fs.make_dir_all("/root/literal")?
+        std.sys.Fs.make_dir_all("/root/quoted")?
+        std.sys.Fs.make_dir_all("/root/noinv")?
+        std.sys.Fs.make_dir_all("/root/autoinvoke")?
+        std.sys.write_text("/root/folded/SKILL.md", "---\nname: Folded\ndescription: >-\n  First line\n  second line\n\n  third line\n---\nbody\n")?
+        std.sys.write_text("/root/literal/SKILL.md", "---\nname: Literal\ndescription: |\n  Line A\n  Line B\n---\nbody\n")?
+        std.sys.write_text("/root/quoted/SKILL.md", "---\nname: 'Quoted Name'\ndescription: \"Quoted desc\"\n---\nbody\n")?
+        std.sys.write_text("/root/noinv/SKILL.md", "---\nname: NoInv\ndescription: hidden one\ndisable-model-invocation: true   # trailing text ignored\n---\nbody\n")?
+        std.sys.write_text("/root/autoinvoke/SKILL.md", "---\nname: AutoInvoke\ndescription: hidden two\nopencode/autoinvoke: false\n---\nbody\n")?
+
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert rows.len() == 5
+        let folded = by_id(rows.clone(), "folded")
+        assert folded.description == "First line second line third line"
+        assert !folded.hidden
+        let literal = by_id(rows.clone(), "literal")
+        assert literal.description == "Line A Line B"
+        assert !literal.hidden
+        let quoted = by_id(rows.clone(), "quoted")
+        assert quoted.name == "Quoted Name"
+        assert quoted.description == "Quoted desc"
+        assert !quoted.hidden
+        let noinv = by_id(rows.clone(), "noinv")
+        assert noinv.name == "NoInv"
+        assert noinv.description == "hidden one"
+        assert noinv.hidden
+        let auto = by_id(rows, "autoinvoke")
+        assert auto.description == "hidden two"
+        assert auto.hidden
+    }
+}
+
+test "fingerprint_matches_oracle_golden_vector_and_check_existing" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/root/alpha")?
+        std.sys.Fs.make_dir_all("/root/zeta")?
+        std.sys.write_text("/root/alpha/SKILL.md", "---\nname: Alpha\ndescription: alpha skill\n---\n")?
+        std.sys.write_text("/root/zeta/SKILL.md", "---\nname: Zeta\ndescription: zeta skill\ndisable-model-invocation: true\n---\n")?
+
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert maeum.indexer.fingerprint(rows.clone()) == "84d274d26a809703"
+        let reversed = rows.clone()
+        reversed.reverse()
+        assert maeum.indexer.fingerprint(reversed) == "84d274d26a809703"
+
+        let path = "/st/cache/skills.idx"
+        let text = maeum.indexer.build(rows.clone(), 123, "/work")
+        std.sys.Fs.make_dir_all("/st/cache")?
+        std.sys.write_text(path, text)?
+        assert maeum.indexer.check_existing(rows.clone(), path)
+        assert !maeum.indexer.check_existing(rows.clone(), "/st/cache/missing.idx")
+        std.sys.write_text(path, "not json")?
+        assert !maeum.indexer.check_existing(rows.clone(), path)
+
+        // Hidden skill description changes the fingerprint even though it is hidden.
+        std.sys.write_text("/root/zeta/SKILL.md", "---\nname: Zeta\ndescription: zeta skill two\ndisable-model-invocation: true\n---\n")?
+        let changed = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert maeum.indexer.fingerprint(changed) != "84d274d26a809703"
+        assert !maeum.indexer.check_existing(changed, path)
+    }
+}
+
+test "aliases_and_full_lowercase" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/root/diagnosing-bugs")?
+        std.sys.write_text("/root/diagnosing-bugs/SKILL.md", "---\nname: Diagnosing\ndescription: \"İSTANBUL Café\"\n---\n")?
+        let dot = ""
+        std.text.push_char(mut dot, std.text.Char(0x0307))
+        assert maeum.indexer.full_lowercase("İSTANBUL") == "i${dot}stanbul"
+
+        std.sys.Fs.make_dir_all("/home")?
+        std.sys.Env.Test.set("BYEOL_ALIASES", "/home/aliases.json")
+        std.sys.write_text("/home/aliases.json", "{\"diagnosing-bugs\": [\"white screen\"]}")?
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert rows.len() == 1
+        assert rows[0].alias_tokens.contains("crash".clone())
+        assert rows[0].alias_tokens.contains("memory".clone())
+        assert rows[0].alias_tokens.contains("white".clone())
+        assert rows[0].alias_tokens.contains("screen".clone())
+        assert rows[0].desc_lower == "i${dot}stanbul café"
+
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "")
+        let no_alias = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert no_alias[0].alias_tokens.len() == 0
+    }
+}

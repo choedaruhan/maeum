@@ -1,0 +1,726 @@
+namespace maeum.indexer
+
+/// Blood builder for `skills.idx`, byte-compatible with byeol v0.7.2-oracle.
+/// Ported from byeol/src/index.rs, byeol/src/search.rs and byeol/src/opencode_config.rs.
+pub const SCHEMA_VERSION: u64 = 1
+
+/// Tokenizer version kept from the frozen Rust oracle.
+pub const TOKENIZER_VERSION: str = "byeol-0.7.2-oracle"
+
+@derive(std.Json)
+priv struct OutSkill {
+    alias_tokens: Vec<str>,
+    desc_lower: str,
+    desc_token_count: u64,
+    desc_tokens: Vec<str>,
+    description: str,
+    hidden: bool,
+    id: str,
+    id_tokens: Vec<str>,
+    name: str,
+    name_tokens: Vec<str>,
+    path: str,
+}
+
+@derive(std.Json)
+priv struct OutIndex {
+    catalog_fingerprint: str,
+    generated_at: u64,
+    schema_version: u64,
+    skills: Vec<OutSkill>,
+    tokenizer_version: str,
+}
+
+pub struct SkillFile {
+    pub id: str,
+    pub file: str,
+}
+
+// ---------------------------------------------------------------------------
+// Fingerprint and serialization
+// ---------------------------------------------------------------------------
+
+priv fn sorted_by_id(skills: Vec<maeum.catalog.SkillDoc>) -> Vec<maeum.catalog.SkillDoc> {
+    let out = skills.clone()
+    out.sort_by { (a: maeum.catalog.SkillDoc, b: maeum.catalog.SkillDoc) -> std.Ordering =>
+        a.id.cmp(b.id)
+    }
+    out
+}
+
+priv fn hex16(x: u64) -> str {
+    let be: Vec<u8> = Vec.new()
+    let i: u64 = 0
+    while i < 8 {
+        let shift = (7 - i) * 8
+        be.push(((x >> shift) & 255).to_u8())
+        i += 1
+    }
+    std.enc.hex_str(be)
+}
+
+/// FNV-1a 64 over every skill (hidden included), ordered by id bytes.
+/// Each skill contributes `id`, `name`, `description` as a little-endian u64
+/// byte length followed by the bytes, then one `hidden` byte (0/1).
+pub fn fingerprint(skills: Vec<maeum.catalog.SkillDoc>) -> str {
+    let rows = sorted_by_id(skills)
+    let h = std.hash.FNV_BASIS
+    let prefix = std.bytes.of_str("byeol-index-v1")
+    prefix.push(0u8)
+    h = std.hash.fnv1a_from(h, prefix)
+    for s in rows {
+        let fields: [str; 3] = [s.id.clone(), s.name.clone(), s.description.clone()]
+        for field in fields {
+            let len_bytes: Vec<u8> = Vec.new()
+            len_bytes.push_u64_le(field.len())
+            h = std.hash.fnv1a_from(h, len_bytes)
+            h = std.hash.fnv1a_from(h, std.bytes.of_str(field))
+        }
+        let flag: [u8; 1] = [if s.hidden { 1u8 } else { 0u8 }]
+        h = std.hash.fnv1a_from(h, flag)
+    }
+    hex16(h)
+}
+
+priv fn push_unique(mut out: Vec<str>, value: str) {
+    if !out.contains(value.clone()) { out.push(value.clone()) }
+}
+
+priv fn sorted_tokens(tokens: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for token in tokens {
+        push_unique(mut out, token)
+    }
+    out.sort()
+    out
+}
+
+/// Compact single-line JSON with sorted header and skill keys, ending in `\n`.
+pub fn build(skills: Vec<maeum.catalog.SkillDoc>, generated_at: u64, cwd: str) -> str {
+    let rows = sorted_by_id(skills)
+    let fp = fingerprint(rows.clone())
+    let out_skills: Vec<OutSkill> = Vec.new()
+    for s in rows {
+        let desc_tokens = sorted_tokens(s.desc_tokens.clone())
+        out_skills.push(OutSkill {
+            alias_tokens: sorted_tokens(s.alias_tokens.clone()),
+            desc_lower: s.desc_lower.clone(),
+            desc_token_count: desc_tokens.len(),
+            desc_tokens,
+            description: s.description.clone(),
+            hidden: s.hidden,
+            id: s.id.clone(),
+            id_tokens: sorted_tokens(s.id_tokens.clone()),
+            name: s.name.clone(),
+            name_tokens: sorted_tokens(s.name_tokens.clone()),
+            path: s.path.clone(),
+        })
+    }
+    let doc = OutIndex {
+        catalog_fingerprint: fp,
+        generated_at,
+        schema_version: SCHEMA_VERSION,
+        skills: out_skills,
+        tokenizer_version: TOKENIZER_VERSION,
+    }
+    let text = std.json.encode<OutIndex>(doc)
+    text.push("\n")
+    text
+}
+
+/// True only when `path` holds valid JSON whose header fingerprint matches
+/// the catalog currently loaded.
+pub fn check_existing(skills: Vec<maeum.catalog.SkillDoc>, path: str) -> bool needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { _ => return false }
+    let value = maeum.jsonutil.parse(text) ?? return false
+    let want = maeum.jsonutil.as_str(maeum.jsonutil.field(value, "catalog_fingerprint")) ?? return false
+    want == fingerprint(skills)
+}
+
+// ---------------------------------------------------------------------------
+// Paths and root discovery
+// ---------------------------------------------------------------------------
+
+priv fn absolute_lexical(path: str, cwd: str) -> str {
+    if std.path.is_abs(path) {
+        std.path.normalize(path)
+    } else {
+        std.path.normalize(std.path.join(cwd, path))
+    }
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { _ => return false }
+    st.kind is .Dir
+}
+
+priv fn is_file_like(path: str) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) catch { _ => return false }
+    if st.kind is .File { return true }
+    if st.kind is .Symlink {
+        let _ = std.sys.Fs.read_text(path) catch { _ => return false }
+        return true
+    }
+    false
+}
+
+priv fn project_ancestors(cwd: str) -> Vec<str> {
+    let rev: Vec<str> = Vec.new()
+    let cur = cwd.clone()
+    while cur.len() > 0 {
+        rev.push(cur.clone())
+        if cur == "/" || cur == "." { break }
+        let parent: Option<str> = try std.path.parent(cur.clone())
+        match parent {
+            .Some(p) => {
+                if p.len() == 0 || p == cur { break }
+                cur = p
+            }
+            .None => break,
+        }
+    }
+    rev.reverse()
+    rev
+}
+
+priv fn push_dir(mut roots: Vec<str>, path: str) needs { std.sys.Fs } {
+    if is_dir(path.clone()) && !roots.contains(path.clone()) {
+        roots.push(path.clone())
+    }
+}
+
+priv fn config_files(home: str, ancestors: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<str> = Vec.new()
+    let global = std.path.join(std.path.join(home, ".config"), "opencode")
+    for name in ["opencode.json", "opencode.jsonc"] {
+        let path = std.path.join(global, name)
+        if is_file_like(path.clone()) && !files.contains(path.clone()) { files.push(path) }
+    }
+    for ancestor in ancestors.clone() {
+        for name in ["opencode.json", "opencode.jsonc"] {
+            let path = std.path.join(ancestor, name)
+            if is_file_like(path.clone()) && !files.contains(path.clone()) { files.push(path) }
+        }
+    }
+    for ancestor in ancestors {
+        let dir = std.path.join(ancestor, ".opencode")
+        for name in ["opencode.json", "opencode.jsonc"] {
+            let path = std.path.join(dir, name)
+            if is_file_like(path.clone()) && !files.contains(path.clone()) { files.push(path) }
+        }
+    }
+    files
+}
+
+priv fn same_dir(a: str, b: str, cwd: str) -> bool needs { std.sys.Fs } {
+    let ca: Option<str> = try std.path.resolve(a)
+    let cb: Option<str> = try std.path.resolve(b)
+    match ca {
+        .Some(x) => match cb {
+            .Some(y) => return x == y,
+            .None => {}
+        },
+        .None => {}
+    }
+    absolute_lexical(a, cwd) == absolute_lexical(b, cwd)
+}
+
+/// Rewrites JSONC into JSON: drops comments and trailing commas while copying
+/// string contents byte for byte. Strips a leading UTF-8 BOM.
+priv fn strip_jsonc(input: str) -> str {
+    let text = if input.starts_with("\u{feff}") { input[3..].clone() } else { input.clone() }
+    let out = ""
+    let pos: u64 = 0
+    let in_string = false
+    let escaped = false
+    let pending_comma = false
+    let n = text.len()
+    while pos < n {
+        let decoded = std.text.decode_char(text.clone(), pos)
+        let c = decoded.c
+        let next_pos = pos + decoded.len
+        let peek_slash = next_pos < n && c == '/' && (text[next_pos..n].starts_with("/") || text[next_pos..n].starts_with("*"))
+        let peek_is_line = next_pos < n && c == '/' && text[next_pos..n].starts_with("/")
+        if in_string {
+            out.push_char(c)
+            if escaped {
+                escaped = false
+            } else if c == '\\' {
+                escaped = true
+            } else if c == '"' {
+                in_string = false
+            }
+            pos = next_pos
+            continue
+        }
+        if c == '"' {
+            if pending_comma { out.push(","); pending_comma = false }
+            in_string = true
+            out.push_char(c)
+        } else if c == ',' {
+            pending_comma = true
+        } else if c == '}' || c == ']' {
+            pending_comma = false
+            out.push_char(c)
+        } else if peek_is_line {
+            pos = next_pos + 1
+            while pos < n {
+                let d = std.text.decode_char(text.clone(), pos)
+                if d.c == '\n' || d.c == '\r' { break }
+                pos += d.len
+            }
+            continue
+        } else if peek_slash {
+            pos = next_pos + 1
+            let star = false
+            while pos < n {
+                let d = std.text.decode_char(text.clone(), pos)
+                if d.c == '\n' { out.push_char(std.text.Char(0x0A)) }
+                if star && d.c == '/' { pos += d.len; break }
+                star = d.c == '*'
+                pos += d.len
+            }
+            continue
+        } else if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            out.push_char(c)
+        } else {
+            if pending_comma { out.push(","); pending_comma = false }
+            out.push_char(c)
+        }
+        pos = next_pos
+    }
+    out
+}
+
+priv fn is_url(entry: str) -> bool {
+    (entry.len() >= 7 && std.text.eq_ignore_ascii_case(entry[0..7], "http://"))
+        || (entry.len() >= 8 && std.text.eq_ignore_ascii_case(entry[0..8], "https://"))
+}
+
+priv fn skill_paths(value: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let skills = maeum.jsonutil.field(value, "skills")
+    let items = match skills {
+        .List { items } => items,
+        .Object { .. } => {
+            let picked = maeum.jsonutil.field(skills.clone(), "paths")
+            match picked {
+                .List { items } => items,
+                _ => return out,
+            }
+        }
+        _ => return out,
+    }
+    for item in std.buf.view_of(items) {
+        match item {
+            .Str { value } => {
+                if !is_url(value.clone()) { out.push(value.clone()) }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+priv fn resolve_declared(declared: str, home: str, cwd: str) -> str {
+    let path = if declared == "~" {
+        home.clone()
+    } else if declared.starts_with("~/") {
+        std.path.join(home, declared[2..].clone())
+    } else {
+        declared.clone()
+    }
+    absolute_lexical(path, cwd)
+}
+
+priv fn append_config_roots(roots: Vec<str>, home: str, ancestors: Vec<str>) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
+    let out = roots.clone()
+    let warnings: Vec<str> = Vec.new()
+    let cwd = if ancestors.len() > 0 { ancestors[ancestors.len() - 1].clone() } else { "" }
+    for file in config_files(home, ancestors.clone()) {
+        let text = std.sys.Fs.read_text(file.clone()) catch {
+            _ => {
+                warnings.push("byeol: ignoring skill config ${file}")
+                continue
+            }
+        }
+        let stripped = strip_jsonc(text)
+        let value: std.json.Value = std.json.decode<std.json.Value>(stripped) catch {
+            std.json.Bad { .. } => {
+                warnings.push("byeol: ignoring skill config ${file}")
+                continue
+            }
+        }
+        for declared in skill_paths(value) {
+            if declared.len() == 0 { continue }
+            let candidate = resolve_declared(declared, home.clone(), cwd.clone())
+            if !is_dir(candidate.clone()) { continue }
+            let dup = false
+            for existing in out.clone() {
+                if same_dir(existing, candidate.clone(), cwd.clone()) { dup = true; break }
+            }
+            if !dup { out.push(candidate) }
+        }
+    }
+    (out, warnings)
+}
+
+/// OpenCode precedence, low to high; `BYEOL_SKILLS` overrides all sources.
+pub fn default_roots_with_warnings(cwd: str, home: str) -> (Vec<str>, Vec<str>) needs { std.sys.Env, std.sys.Fs } {
+    let override_opt = std.sys.Env.var("BYEOL_SKILLS")
+    match override_opt {
+        .Some(raw) => {
+            let roots: Vec<str> = Vec.new()
+            for path in std.path.split_paths(raw) {
+                if path.len() > 0 { roots.push(path.clone()) }
+            }
+            if roots.len() > 0 { return (roots, Vec.new()) }
+        }
+        .None => {}
+    }
+    let roots: Vec<str> = Vec.new()
+    let ancestors = project_ancestors(cwd)
+    push_dir(mut roots, std.path.join(std.path.join(home, ".claude"), "skills"))
+    for ancestor in ancestors.clone() {
+        push_dir(mut roots, std.path.join(std.path.join(ancestor, ".claude"), "skills"))
+    }
+    push_dir(mut roots, std.path.join(std.path.join(home, ".agents"), "skills"))
+    for ancestor in ancestors.clone() {
+        push_dir(mut roots, std.path.join(std.path.join(ancestor, ".agents"), "skills"))
+    }
+    push_dir(mut roots, std.path.join(std.path.join(std.path.join(home, ".config"), "opencode"), "skills"))
+    for ancestor in ancestors.clone() {
+        push_dir(mut roots, std.path.join(std.path.join(ancestor, ".opencode"), "skills"))
+    }
+    append_config_roots(roots, home, ancestors)
+}
+
+// ---------------------------------------------------------------------------
+// Directory walk and frontmatter
+// ---------------------------------------------------------------------------
+
+pub fn discover_skill_files(root: str) -> Vec<SkillFile> needs { std.sys.Fs } {
+    let out: Vec<SkillFile> = Vec.new()
+    walk_skill_dir(root, 0, mut out)
+    out.sort_by { (a: SkillFile, b: SkillFile) -> std.Ordering => a.file.cmp(b.file) }
+    out
+}
+
+priv fn walk_skill_dir(dir: str, depth: u64, mut out: Vec<SkillFile>) needs { std.sys.Fs } {
+    if depth >= 6 { return }
+    let entries = std.sys.Fs.list(dir) catch { _ => return }
+    for entry in entries {
+        let name = entry.name.clone()
+        if name.starts_with(".") || name == "node_modules" { continue }
+        let path = std.path.join(dir, name.clone())
+        let st = std.sys.Fs.stat(path.clone()) catch { _ => continue }
+        if st.kind is .Symlink { continue }
+        if st.kind is .File {
+            if depth == 0 && name.ends_with(".md") && name != "SKILL.md" {
+                let id = name[0..name.len() - 3].clone()
+                out.push(SkillFile { id, file: path })
+            }
+            continue
+        }
+        if !(st.kind is .Dir) { continue }
+        let skill_md = std.path.join(path, "SKILL.md")
+        if is_file_like(skill_md.clone()) {
+            out.push(SkillFile { id: name, file: skill_md })
+            continue
+        }
+        walk_skill_dir(path, depth + 1, mut out)
+    }
+}
+
+priv fn trim_line_end(s: str) -> str {
+    let end = s.len()
+    while end > 0 {
+        let b = s.byte(end - 1)
+        if b == '\r' || b == '\n' || b == ' ' || b == '\t' {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    s[0..end].clone()
+}
+
+/// Frontmatter body excluding the `---` delimiters. A closing delimiter is a
+/// line that is exactly `---` (trailing whitespace allowed).
+pub fn frontmatter_range(text: str) -> Option<(u64, u64)> {
+    let start: u64 = if text.starts_with("---\n") {
+        4
+    } else if text.starts_with("---\r\n") {
+        5
+    } else {
+        return .None
+    }
+    let n = text.len()
+    let offset = start
+    while offset < n {
+        let rel: Option<u64> = try text[offset..n].find("\n")
+        let line_end = match rel {
+            .Some(x) => offset + x,
+            .None => n,
+        }
+        let line = text[offset..line_end]
+        if trim_line_end(line) == "---" {
+            return .Some((start, offset))
+        }
+        if line_end >= n { break }
+        offset = line_end + 1
+    }
+    .None
+}
+
+pub fn parse_frontmatter(text: str) -> Option<str> {
+    match frontmatter_range(text) {
+        .Some((start, end)) => .Some(text[start..end].clone()),
+        .None => .None,
+    }
+}
+
+priv fn collect_indented(lines: Vec<str>, start: u64) -> str {
+    let parts: Vec<str> = Vec.new()
+    let i = start
+    while i < lines.len() {
+        let next = lines[i]
+        if std.text.trim(next.clone()).len() == 0 {
+            i += 1
+            continue
+        }
+        if next.starts_with(" ") || next.starts_with("\t") {
+            parts.push(std.text.trim(next).clone())
+        } else {
+            break
+        }
+        i += 1
+    }
+    std.text.join(parts, " ")
+}
+
+priv fn field(fm: str, key: str) -> Option<str> {
+    let lines = std.text.lines(fm)
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i]
+        let rest: Option<str> = try std.text.strip_prefix(line, key)
+        match rest {
+            .Some(r) => {
+                let tail: Option<str> = try std.text.strip_prefix(r, ":")
+                match tail {
+                    .Some(vraw) => {
+                        let v = std.text.trim(vraw)
+                        if v == ">" || v == ">-" || v == "|" || v == "|-" {
+                            return .Some(collect_indented(lines, i + 1))
+                        }
+                        let first = std.text.trim_matches(v, "\"'")
+                        let extra = collect_indented(lines, i + 1)
+                        if first.len() > 0 {
+                            if extra.len() > 0 {
+                                return .Some("${first} ${extra}")
+                            }
+                            return .Some(first)
+                        }
+                        return .Some(extra)
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn is_hidden(fm: str) -> bool {
+    for line in std.text.lines(fm) {
+        let rest: Option<str> = try std.text.strip_prefix(line, "disable-model-invocation:")
+        match rest {
+            .Some(r) => {
+                let words = std.text.split_whitespace(r)
+                if words.len() > 0 && words[0] == "true" { return true }
+            }
+            .None => {}
+        }
+        if std.text.trim(line) == "opencode/autoinvoke: false" { return true }
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Aliases and full lowercase
+// ---------------------------------------------------------------------------
+
+priv fn load_aliases(home: str) -> std.Map<str, Vec<str>> needs { std.sys.Env, std.sys.Fs } {
+    let map: std.Map<str, Vec<str>> = std.Map.new()
+    match std.sys.Env.var("BYEOL_NO_ALIASES") {
+        .Some(_) => return map,
+        .None => {}
+    }
+    let default_value = maeum.jsonutil.parse(maeum.catalog.DEFAULT_ALIASES) ?? return map
+    match default_value {
+        .Object { keys, values } => {
+            let i: u64 = 0
+            while i < std.buf.len(keys) {
+                let list = maeum.jsonutil.as_str_vec(std.buf.get(values, i).clone()) ?? Vec.new()
+                map.put(std.buf.get(keys, i).clone(), list)
+                i += 1
+            }
+        }
+        _ => {}
+    }
+    let custom = match std.sys.Env.var_non_empty("BYEOL_ALIASES") {
+        .Some(p) => p,
+        .None => std.path.join(std.path.join(std.path.join(home, ".config"), "byeol"), "aliases.json"),
+    }
+    let text = std.sys.Fs.read_text(custom) catch { _ => return map }
+    let value = maeum.jsonutil.parse(text) ?? return map
+    match value {
+        .Object { keys, values } => {
+            let i: u64 = 0
+            while i < std.buf.len(keys) {
+                let id = std.buf.get(keys, i).clone()
+                let list = maeum.jsonutil.as_str_vec(std.buf.get(values, i).clone()) ?? Vec.new()
+                let existing = map.get_cloned_str(id.clone()) ?? Vec.new()
+                existing.append_cloned(list)
+                map.put(id, existing)
+                i += 1
+            }
+        }
+        _ => {}
+    }
+    map
+}
+
+/// Rust `str::to_lowercase` (full Unicode lowercase): simple per-scalar mapping
+/// plus the unconditional `İ` -> `i` + combining dot expansion.
+pub fn full_lowercase(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let decoded = std.text.decode_char(s.clone(), i)
+        if decoded.c == 0x0130 {
+            out.push("i")
+            out.push_char(std.text.Char(0x0307))
+        } else {
+            out.push_char(std.text.lower_char(decoded.c))
+        }
+        i += decoded.len
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Load skills and build the index
+// ---------------------------------------------------------------------------
+
+pub fn load_skills(roots: Vec<str>, cwd: str, home: str) -> Vec<maeum.catalog.SkillDoc> needs { std.sys.Env, std.sys.Fs } {
+    let by_id: std.Map<str, maeum.catalog.SkillDoc> = std.Map.new()
+    for root in roots {
+        for sf in discover_skill_files(root) {
+            let text = std.sys.Fs.read_text(sf.file.clone()) catch { _ => continue }
+            let fm = parse_frontmatter(text) ?? ""
+            let name = field(fm.clone(), "name") ?? sf.id.clone()
+            let description = field(fm.clone(), "description") ?? ""
+            let id_spaced = sf.id.clone().replace("-", " ").replace("_", " ")
+            let doc = maeum.catalog.SkillDoc {
+                id: sf.id.clone(),
+                name,
+                description,
+                hidden: is_hidden(fm),
+                path: absolute_lexical(sf.file, cwd.clone()),
+                id_tokens: maeum.catalog.tokenize(id_spaced),
+                name_tokens: Vec.new(),
+                alias_tokens: Vec.new(),
+                desc_tokens: Vec.new(),
+                desc_lower: full_lowercase(description.clone()),
+                desc_token_count: 0,
+            }
+            let name_tokens = maeum.catalog.tokenize(doc.name.clone())
+            let desc_tokens = maeum.catalog.tokenize(doc.description.clone())
+            let doc = doc
+            doc.name_tokens = name_tokens
+            doc.desc_tokens = desc_tokens
+            doc.desc_token_count = doc.desc_tokens.len()
+            by_id.put(sf.id.clone(), move doc)
+        }
+    }
+    let rows = by_id.values()
+    rows.sort_by { (a: maeum.catalog.SkillDoc, b: maeum.catalog.SkillDoc) -> std.Ordering =>
+        a.id.cmp(b.id)
+    }
+    let aliases = load_aliases(home)
+    if !aliases.is_empty() {
+        let i: u64 = 0
+        while i < rows.len() {
+            let list = aliases.get_cloned_str(rows[i].id.clone()) ?? Vec.new()
+            let tokens: Vec<str> = Vec.new()
+            for alias in list {
+                for token in maeum.catalog.tokenize(alias) {
+                    push_unique(mut tokens, token)
+                }
+            }
+            tokens.sort()
+            rows[i].alias_tokens = tokens
+            i += 1
+        }
+    }
+    rows
+}
+
+pub fn build_index(generated_at: u64, cwd: str, home: str, roots_override: Vec<str>) -> (str, Vec<maeum.catalog.SkillDoc>) needs { std.sys.Env, std.sys.Fs } {
+    let roots = if roots_override.len() > 0 {
+        roots_override
+    } else {
+        let (r, _warnings) = default_roots_with_warnings(cwd.clone(), home.clone())
+        r
+    }
+    let rows = load_skills(roots, cwd.clone(), home)
+    let text = build(rows.clone(), generated_at, cwd)
+    (text, rows)
+}
+
+/// Optional parity verification against the frozen Rust oracle.
+/// Runs `byeol index-export` to a sibling temp file and compares the parsed
+/// header and skills (generated_at deliberately excluded).
+pub fn oracle_parity(out_idx: str, prog: str, roots_override: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let tmp = "${out_idx}.oracle"
+    let args = maeum.catalog.index_args(tmp, false)
+    for root in roots_override {
+        args.push("--root".clone())
+        args.push(root.clone())
+    }
+    let cmd = std.sys.command(prog)
+    let j: u64 = 0
+    while j < args.len() {
+        std.sys.arg(mut cmd, args[j].clone())
+        j += 1
+    }
+    let res: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
+    match res {
+        .Err(_) => return false,
+        .Ok(o) => {
+            let ok = match o.status {
+                .Code { code } => code == 0,
+                _ => false,
+            }
+            if !ok {
+                let _ = std.sys.Fs.remove(tmp) catch { _ => {} }
+                return false
+            }
+        }
+    }
+    let blood_text = std.sys.Fs.read_text(out_idx) catch { _ => return false }
+    let oracle_text = std.sys.Fs.read_text(tmp) catch { _ => return false }
+    let _ = std.sys.Fs.remove(tmp) catch { _ => {} }
+    let blood = maeum.jsonutil.parse(blood_text) ?? return false
+    let oracle = maeum.jsonutil.parse(oracle_text) ?? return false
+    let bf = maeum.jsonutil.field(blood.clone(), "catalog_fingerprint")
+    let of = maeum.jsonutil.field(oracle.clone(), "catalog_fingerprint")
+    if bf != of { return false }
+    let bs = maeum.jsonutil.field(blood, "skills")
+    let os = maeum.jsonutil.field(oracle, "skills")
+    bs == os
+}
