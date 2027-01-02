@@ -513,3 +513,65 @@ test "trust_cli_lists_and_promotes" {
         assert maeum.cli.run(["maeum", "trust", "s_0001", "agent_observed"].to_vec()) == 2
     }
 }
+
+test "open skill prints body path and supporting files" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/s")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "open", "skill:demo", "--sid", "sess1"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("catalog unavailable")
+        let idx = r#"{"catalog_fingerprint":"0000000000000000","generated_at":1,"schema_version":1,"tokenizer_version":"byeol-0.7.2-oracle","skills":[{"id":"demo","name":"Demo","description":"d","hidden":false,"path":"/skills/demo/SKILL.md","id_tokens":["demo"],"name_tokens":["demo"],"alias_tokens":[],"desc_tokens":["d"],"desc_lower":"d","desc_token_count":1}]}"#
+        std.sys.Fs.make_dir_all("/s/cache")?
+        std.sys.Fs.make_dir_all("/skills/demo")?
+        std.sys.write_text("/s/cache/skills.idx", idx)?
+        std.sys.write_text("/skills/demo/SKILL.md", "---\nname: Demo\ndescription: d\n---\nBody here\n")?
+        std.sys.write_text("/skills/demo/extra.md", "x")?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "open", "skill:demo", "--sid", "sess1"].to_vec()) == 0
+        let o = std.sys.Stdio.Capture.stdout_text()?
+        assert o.contains("skill: demo")
+        assert o.contains("path: /skills/demo/SKILL.md")
+        assert o.contains("Body here")
+        assert o.contains("files: extra.md")
+        assert !o.contains("name: Demo")
+        let tel = std.sys.Fs.read_text("/s/telemetry/telemetry.jsonl")?
+        assert tel.contains("\"ev\":\"star_opened\"")
+        assert tel.contains("\"sid\":\"sess1\"")
+        assert tel.contains("\"id\":\"demo\"")
+        assert tel.contains("\"via\":\"open\"")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "open", "demo", "--json"].to_vec()) == 0
+        let v = maeum.jsonutil.parse(std.sys.Stdio.Capture.stdout_text()?.trim()) ?? std.json.Value.Null
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "kind")) ?? "") == "skill"
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "id")) ?? "") == "demo"
+        assert (maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "path")) ?? "") == "/skills/demo/SKILL.md"
+        let body = maeum.jsonutil.as_str(maeum.jsonutil.field(v.clone(), "body")) ?? ""
+        assert body.contains("Body here")
+        assert !body.contains("name: Demo")
+        assert (maeum.jsonutil.as_str_vec(maeum.jsonutil.field(v, "files")) ?? Vec.new()) == ["extra.md"]
+    }
+}
+
+test "open seed prefix delegates to seed view and unknown skill fails" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/s")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        let _ = maeum.memory.store("/s", "Seed Title", "seed body", "learn", 0)?
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "open", "seed:s_0001", "--sid", "sess1"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("Seed Title")
+        assert maeum.cli.run(["maeum", "open", "s_0001"].to_vec()) == 0
+        let tel = std.sys.Fs.read_text("/s/telemetry/telemetry.jsonl")?
+        assert tel.contains("\"ev\":\"seed_opened\"")
+        assert tel.contains("\"id\":\"s_0001\"")
+        assert tel.contains("\"via\":\"open\"")
+        let _ = tel
+        let idx = r#"{"catalog_fingerprint":"0000000000000000","generated_at":1,"schema_version":1,"tokenizer_version":"byeol-0.7.2-oracle","skills":[{"id":"demo","name":"Demo","description":"d","hidden":false,"path":"/skills/demo/SKILL.md","id_tokens":["demo"],"name_tokens":["demo"],"alias_tokens":[],"desc_tokens":["d"],"desc_lower":"d","desc_token_count":1}]}"#
+        std.sys.Fs.make_dir_all("/s/cache")?
+        std.sys.write_text("/s/cache/skills.idx", idx)?
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "open", "skill:nope"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("no skill")
+    }
+}

@@ -97,6 +97,56 @@ pub fn index_path(state: str) -> str {
     std.path.join(state, "cache/skills.idx")
 }
 
+pub fn skill_body(text: str) -> Option<str> {
+    let start: u64 = 0
+    if text.starts_with("---\n") {
+        start = 4
+    } else if text.starts_with("---\r\n") {
+        start = 5
+    } else {
+        return .None
+    }
+    let n = text.len()
+    let pos = start
+    while pos <= n {
+        let rel: Option<u64> = try text[pos..n].find("\n")
+        let line_end = match rel {
+            .Some(x) => pos + x,
+            .None => n,
+        }
+        let line = text[pos..line_end]
+        if line.starts_with("---") && line.trim() == "---" {
+            let next = if line_end < n { line_end + 1 } else { n }
+            return .Some(text[next..n].clone())
+        }
+        if line_end >= n { break }
+        pos = line_end + 1
+    }
+    .None
+}
+
+pub fn supporting_files(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = Vec.new()
+    if !path.ends_with("SKILL.md") { return out }
+    let name_ok = path == "SKILL.md" || path.ends_with("/SKILL.md")
+    if !name_ok { return out }
+    let parent_opt: Option<str> = try std.path.parent(path)
+    let parent = match parent_opt {
+        .Some(p) => p,
+        .None => return out,
+    }
+    let entries = std.sys.Fs.list(parent) catch { _ => Vec.new() }
+    for e in entries {
+        if e.name == "SKILL.md" { continue }
+        if e.hidden { continue }
+        if e.kind is .File {
+            out.push(e.name.clone())
+        }
+    }
+    out.sort()
+    out
+}
+
 pub fn load_index(state: str) -> Result<Catalog, str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let p = index_path(state)
     let text = std.sys.Fs.read_text(p) catch {

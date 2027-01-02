@@ -48,6 +48,15 @@ priv struct PendingJson {
 }
 
 @derive(std.Json)
+priv struct SkillOpenJson {
+    kind: str,
+    id: str,
+    path: str,
+    body: str,
+    files: Vec<str>,
+}
+
+@derive(std.Json)
 priv struct StatusJson {
     harness: str,
     current_version: u64,
@@ -89,7 +98,7 @@ priv fn dup_entry(e: maeum.model.JournalEntry) -> maeum.model.JournalEntry {
 
 priv fn usage(msg: str) -> u8 needs { std.sys.Stdio } {
     err("maeum: ${msg}")
-    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|read|seeds|trust|eval|verify|staging> [options]")
+    err("usage: maeum <init|status|breathe|journal|revert|sleep|learn|recall|read|open|seeds|trust|eval|verify|staging> [options]")
     2
 }
 
@@ -879,6 +888,10 @@ priv fn run_eval(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs
 }
 
 priv fn run_read(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    run_read_via(args, state, p, "read")
+}
+
+priv fn run_read_via(args: Vec<str>, state: str, p: maeum.policy.Policy, via: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let json = false
     let sid_opt: Option<str> = .None
     let id_opt: Option<str> = .None
@@ -935,7 +948,7 @@ priv fn run_read(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs
         }
         .Some(s) => {
             let sid = session_sid(sid_opt)
-            let _: () = maeum.telemetry.log_opened(state, sid, id, "read", now) catch { _ => () }
+            let _: () = maeum.telemetry.log_opened(state, sid, id.clone(), via.clone(), now) catch { _ => () }
             if json {
                 let text = std.json.encode<maeum.memory.Seed>(s)
                 text.push("\n")
@@ -946,6 +959,131 @@ priv fn run_read(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs
             0
         }
     }
+}
+
+priv fn is_seed_id(id: str) -> bool {
+    if id.len() != 6 || !id.starts_with("s_") { return false }
+    let i: u64 = 2
+    while i < 6 {
+        if !std.text.is_ascii_digit(id.byte(i)) { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn run_open(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let json = false
+    let sid_opt: Option<str> = .None
+    let id_opt: Option<str> = .None
+    let i: u64 = 2
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            json = true
+            i += 1
+        } else if a == "--sid" {
+            if i + 1 >= args.len() { return usage("--sid needs a value") }
+            sid_opt = .Some(args[i + 1].clone())
+            i += 2
+        } else if a == "--harness" {
+            if i + 1 >= args.len() { return usage("--harness needs a value") }
+            if args[i + 1] != p.harness { return usage("harness does not match policy") }
+            i += 2
+        } else if a.starts_with("--") {
+            return usage("unknown argument: ${a}")
+        } else if id_opt is .None {
+            id_opt = .Some(a.clone())
+            i += 1
+        } else {
+            return usage("unexpected argument: ${a}")
+        }
+    }
+    let raw = match id_opt { .Some(x) => x, .None => return usage("open needs a skill or seed id") }
+    let kind = "skill"
+    let id = raw.clone()
+    if raw.starts_with("skill:") {
+        kind = "skill"
+        id = raw[6..].clone()
+    } else if raw.starts_with("seed:") {
+        kind = "seed"
+        id = raw[5..].clone()
+    } else if is_seed_id(raw.clone()) {
+        kind = "seed"
+        id = raw.clone()
+    }
+    if kind == "seed" {
+        let read_args: Vec<str> = Vec.new()
+        read_args.push("maeum".clone())
+        read_args.push("read".clone())
+        read_args.push(id.clone())
+        if json { read_args.push("--json".clone()) }
+        match sid_opt {
+            .Some(s) => {
+                read_args.push("--sid".clone())
+                read_args.push(s)
+            }
+            .None => {}
+        }
+        return run_read_via(read_args, state, p, "open")
+    }
+    let loaded: Result<maeum.catalog.Catalog, str> = try { maeum.catalog.load_index(state)? } catch {
+        std.sys.IoError { .. } => .Err("io".clone()),
+    }
+    let cat = match loaded {
+        .Ok(c) => c,
+        .Err(_) => {
+            err("maeum: catalog unavailable")
+            return 1
+        }
+    }
+    let found_path = ""
+    let found = false
+    for s in cat.skills {
+        if s.id == id {
+            found_path = s.path.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        err("maeum: no skill ${id}")
+        return 1
+    }
+    let text_opt: Option<str> = try { .Some(std.sys.Fs.read_text(found_path.clone())?) } catch { _ => .None }
+    let text = match text_opt {
+        .Some(t) => t,
+        .None => {
+            err("maeum: cannot read ${found_path}")
+            return 1
+        }
+    }
+    let body_raw = match maeum.catalog.skill_body(text.clone()) {
+        .Some(b) => b,
+        .None => text.clone(),
+    }
+    let body = body_raw.trim()
+    let files = maeum.catalog.supporting_files(found_path.clone())
+    let now = std.sys.Clock.now()
+    let sid = match sid_opt { .Some(s) => s, .None => "".clone() }
+    let _: () = maeum.telemetry.log_star_opened(state, sid, id.clone(), "open".clone(), now) catch { _ => () }
+    if json {
+        let sj = SkillOpenJson {
+            kind: "skill".clone(),
+            id: id.clone(),
+            path: found_path.clone(),
+            body: body.clone(),
+            files: files.clone(),
+        }
+        let text_out = std.json.encode<SkillOpenJson>(sj)
+        text_out.push("\n")
+        out(text_out)
+        return 0
+    }
+    out("skill: ${id}\npath: ${found_path}\n\n${body}\n")
+    if files.len() > 0 {
+        out("files: ${std.text.join(files, ", ")}\n")
+    }
+    0
 }
 
 priv fn run_staging(args: Vec<str>, state: str, p: maeum.policy.Policy) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
@@ -1213,6 +1351,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Env,
     if cmd == "learn" { return run_learn(args, state, p) }
     if cmd == "recall" { return run_recall(args, state, p) }
     if cmd == "read" { return run_read(args, state, p) }
+    if cmd == "open" { return run_open(args, state, p) }
     if cmd == "seeds" { return run_seeds(args, state, p) }
     if cmd == "trust" { return run_trust(args, state, p) }
     if cmd == "journal" { return run_journal(args, state, p) }
