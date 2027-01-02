@@ -38,6 +38,17 @@ priv struct StarOpenedLine {
     via: str,
 }
 
+@derive(std.Json)
+priv struct BriefExposedLine {
+    ts: u64,
+    ev: str,
+    sid: str,
+    q_len: u64,
+    route_ids: Vec<str>,
+    star_ids: Vec<str>,
+    star_skip: str,
+}
+
 priv fn telemetry_path(state: str) -> str {
     std.path.join(state, "telemetry/telemetry.jsonl")
 }
@@ -90,6 +101,19 @@ pub fn log_exposed(state: str, sid: str, query: str, ret: maeum.retrieval.Retrie
         cands,
     }
     append_line(state, std.json.encode<ExposedLine>(line))?
+}
+
+pub fn log_brief_exposed(state: str, sid: str, query: str, route_ids: Vec<str>, star_ids: Vec<str>, star_skip: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = BriefExposedLine {
+        ts: now_ns,
+        ev: "brief_exposed".clone(),
+        sid: sid.clone(),
+        q_len: word_count(query),
+        route_ids: route_ids.clone(),
+        star_ids: star_ids.clone(),
+        star_skip: star_skip.clone(),
+    }
+    append_line(state, std.json.encode<BriefExposedLine>(line))?
 }
 
 pub fn log_star_opened(state: str, sid: str, id: str, via: str, now_ns: u64) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
