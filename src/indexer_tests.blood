@@ -203,31 +203,127 @@ test "fingerprint_matches_oracle_golden_vector_and_check_existing" {
     }
 }
 
+test "duplicate_ids_within_one_root_follow_path_component_order" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/root/foo")?
+        std.sys.Fs.make_dir_all("/root/a-b/x")?
+        std.sys.Fs.make_dir_all("/root/a/x")?
+        std.sys.write_text("/root/foo/SKILL.md", "---\nname: FooDir\ndescription: dir\n---\n")?
+        std.sys.write_text("/root/foo.md", "---\nname: FooFlat\ndescription: flat\n---\n")?
+        std.sys.write_text("/root/a-b/x/SKILL.md", "---\nname: Dash\ndescription: dash\n---\n")?
+        std.sys.write_text("/root/a/x/SKILL.md", "---\nname: PlainA\ndescription: plain\n---\n")?
+
+        let files = maeum.indexer.discover_skill_files("/root")
+        assert files.len() == 4
+        let order: Vec<str> = Vec.new()
+        for f in files { order.push(f.file.clone()) }
+        assert order == [
+            "/root/a/x/SKILL.md",
+            "/root/a-b/x/SKILL.md",
+            "/root/foo/SKILL.md",
+            "/root/foo.md",
+        ].to_vec()
+
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert rows.len() == 2
+        let foo = by_id(rows.clone(), "foo")
+        assert foo.name == "FooFlat"
+        assert foo.path == "/root/foo.md"
+        let x = by_id(rows, "x")
+        assert x.name == "Dash"
+        assert x.path == "/root/a-b/x/SKILL.md"
+    }
+}
+
+test "symlinked_skill_root_is_followed_like_rust_metadata" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/store/skills/alpha")?
+        std.sys.write_text("/store/skills/alpha/SKILL.md", "---\nname: Alpha\ndescription: linked root\n---\n")?
+        std.sys.Fs.make_dir_all("/home/.claude")?
+        std.sys.Fs.symlink("/store/skills", "/home/.claude/skills")?
+        std.sys.Fs.make_dir_all("/work")?
+
+        let (roots, warnings) = maeum.indexer.default_roots_with_warnings("/work", "/home")
+        assert warnings.len() == 0
+        assert roots.contains("/home/.claude/skills".clone())
+        let rows = maeum.indexer.load_skills(roots, "/work", "/home")
+        assert rows.len() == 1
+        assert rows[0].id == "alpha"
+        assert rows[0].path == "/home/.claude/skills/alpha/SKILL.md"
+    }
+}
+
+test "malformed_config_is_skipped_while_valid_roots_remain" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Fs.make_dir_all("/home/.config/opencode")?
+        std.sys.Fs.make_dir_all("/work/team-skills")?
+        std.sys.write_text("/home/.config/opencode/opencode.json", "{\"skills\": [")?
+        std.sys.write_text("/work/opencode.jsonc", r#"{
+  // string contents keep comment markers and escaped quotes
+  "$schema": "https://opencode.ai/config.json",
+  "skills": ["./team-skills",],
+}"#)?
+
+        let (roots, warnings) = maeum.indexer.default_roots_with_warnings("/work", "/home")
+        assert warnings.len() == 1
+        assert roots.contains("/work/team-skills".clone())
+        assert !roots.contains("/home/.config/opencode/skills".clone())
+    }
+}
+
+test "unicode_whitespace_is_trimmed_in_frontmatter" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("BYEOL_NO_ALIASES", "1")
+        std.sys.Fs.make_dir_all("/root/u")?
+        std.sys.write_text("/root/u/SKILL.md", "---\nname: U\ndescription: \u{00a0}spaced\u{00a0}\n---\n")?
+        std.sys.Fs.make_dir_all("/root/fold")?
+        std.sys.write_text("/root/fold/SKILL.md", "---\nname: Fold\ndescription: >-\n  \u{00a0}first\u{00a0}\n  second\n---\n")?
+
+        let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert by_id(rows.clone(), "u").description == "spaced"
+        assert by_id(rows, "fold").description == "first second"
+    }
+}
+
 test "aliases_and_full_lowercase" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Fs.make_dir_all("/root/diagnosing-bugs")?
         std.sys.write_text("/root/diagnosing-bugs/SKILL.md", "---\nname: Diagnosing\ndescription: \"İSTANBUL Café\"\n---\n")?
+        std.sys.Fs.make_dir_all("/root/custom-skill")?
+        std.sys.write_text("/root/custom-skill/SKILL.md", "---\nname: Custom\ndescription: custom skill\n---\n")?
         let dot = ""
         std.text.push_char(mut dot, std.text.Char(0x0307))
-        assert maeum.indexer.full_lowercase("İSTANBUL") == "i${dot}stanbul"
+        assert maeum.catalog.full_lowercase("İSTANBUL") == "i${dot}stanbul"
         let final_sigma = ""
         std.text.push_char(mut final_sigma, std.text.Char(0x03C2))
-        assert maeum.indexer.full_lowercase("ΟΔΟΣ") == "οδο${final_sigma}"
-        assert maeum.indexer.full_lowercase("ΣΟΦΟΣ") == "σοφο${final_sigma}"
+        assert maeum.catalog.full_lowercase("ΟΔΟΣ") == "οδο${final_sigma}"
+        assert maeum.catalog.full_lowercase("ΣΟΦΟΣ") == "σοφο${final_sigma}"
+        assert maeum.catalog.full_lowercase("ΟΔΟΣ.") == "οδο${final_sigma}."
+        assert maeum.catalog.full_lowercase("Ο.Σ") == "ο.${final_sigma}"
+        assert maeum.catalog.full_lowercase("Α.Σ.Α") == "α.σ.α"
+        assert maeum.catalog.tokenize("ΟΔΟΣ") == ["οδο${final_sigma}"].to_vec()
 
         std.sys.Fs.make_dir_all("/home")?
         std.sys.Env.Test.set("BYEOL_ALIASES", "/home/aliases.json")
-        std.sys.write_text("/home/aliases.json", "{\"diagnosing-bugs\": [\"white screen\"]}")?
+        std.sys.write_text("/home/aliases.json", "{\"custom-skill\": [\"white screen\"]}")?
         let rows = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
-        assert rows.len() == 1
-        assert rows[0].alias_tokens.contains("crash".clone())
-        assert rows[0].alias_tokens.contains("memory".clone())
-        assert rows[0].alias_tokens.contains("white".clone())
-        assert rows[0].alias_tokens.contains("screen".clone())
-        assert rows[0].desc_lower == "i${dot}stanbul café"
+        assert rows.len() == 2
+        assert by_id(rows.clone(), "diagnosing-bugs").alias_tokens.contains("crash".clone())
+        assert by_id(rows.clone(), "diagnosing-bugs").alias_tokens.contains("memory".clone())
+        assert by_id(rows.clone(), "custom-skill").alias_tokens.contains("white".clone())
+        assert by_id(rows.clone(), "custom-skill").alias_tokens.contains("screen".clone())
+        assert by_id(rows.clone(), "diagnosing-bugs").desc_lower == "i${dot}stanbul café"
+
+        // A malformed user aliases map is ignored as a whole, like serde_json.
+        std.sys.write_text("/home/aliases.json", "{\"custom-skill\": [\"white screen\"], \"broken\": \"not an array\"}")?
+        let invalid_alias = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
+        assert by_id(invalid_alias.clone(), "diagnosing-bugs").alias_tokens.contains("crash".clone())
+        assert !by_id(invalid_alias, "custom-skill").alias_tokens.contains("white".clone())
 
         std.sys.Env.Test.set("BYEOL_NO_ALIASES", "")
         let no_alias = maeum.indexer.load_skills(["/root"].to_vec(), "/work", "/home")
-        assert no_alias[0].alias_tokens.len() == 0
+        assert by_id(no_alias, "diagnosing-bugs").alias_tokens.len() == 0
     }
 }

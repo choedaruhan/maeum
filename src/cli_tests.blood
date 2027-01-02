@@ -711,7 +711,7 @@ test "voyage_cli_records_and_reports_errors" {
     }
 }
 
-test "index_builds_with_blood_and_check_reports_freshness" {
+test "index_args_and_command_failure" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
         assert maeum.catalog.index_args("/s/cache/skills.idx", false)
             == ["index-export", "--out", "/s/cache/skills.idx"].to_vec()
@@ -727,7 +727,29 @@ test "index_builds_with_blood_and_check_reports_freshness" {
         std.sys.Env.Test.set("MAEUM_BYEOL_BIN", "/opt/byeol")
         assert maeum.catalog.index_bin() == "/opt/byeol"
 
-        std.sys.Env.Test.set("BYEOL_SKILLS", "/skills")
+        assert maeum.cli.run(["maeum", "init", "--harness", "/h"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        assert maeum.cli.run(["maeum", "index"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"catalog_fingerprint\"")
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("\"skills\":0")
+        std.sys.Stdio.Capture.clear_stdout()
+        assert maeum.cli.run(["maeum", "index", "--check"].to_vec()) == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "fresh\n"
+        assert maeum.cli.run(["maeum", "index", "--bogus"].to_vec()) == 2
+
+        // Oracle parity is opt-in; without an oracle the Process.Test stub returns empty stdout.
+        assert maeum.cli.run(["maeum", "index", "--byeol", "/opt/byeol"].to_vec()) == 1
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("oracle parity mismatch")
+    }
+}
+
+test "index_builds_with_blood_and_check_reports_freshness" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Process.Test, maeum.thinker.Thinker.Fake(.None) } {
+        set_env("/home", "/st")
+        std.sys.Env.Test.set("BYEOL_SKILLS", "/env-skills")
+        std.sys.Fs.make_dir_all("/env-skills/ignored")?
+        std.sys.write_text("/env-skills/ignored/SKILL.md", "---\nname: Ignored\ndescription: env root\n---\n")?
         std.sys.Fs.make_dir_all("/skills/alpha")?
         std.sys.write_text("/skills/alpha/SKILL.md", "---\nname: Alpha\ndescription: alpha task\n---\nbody\n")?
 
@@ -735,24 +757,22 @@ test "index_builds_with_blood_and_check_reports_freshness" {
         std.sys.Stdio.Capture.clear_stdout()
         std.sys.Stdio.Capture.clear_stderr()
         assert maeum.cli.run(["maeum", "index"].to_vec()) == 0
+        std.sys.Stdio.Capture.clear_stdout()
+        // Repeated --root overrides BYEOL_SKILLS/default discovery.
+        assert maeum.cli.run(["maeum", "index", "--root", "/skills"].to_vec()) == 0
         let idx = std.sys.Fs.read_text("/st/cache/skills.idx")?
-        assert idx.contains("\"catalog_fingerprint\"")
         assert idx.contains("\"alpha\"")
+        assert !idx.contains("\"ignored\"")
         assert idx.contains("\"generated_at\":0")
 
         std.sys.Stdio.Capture.clear_stdout()
-        assert maeum.cli.run(["maeum", "index", "--check"].to_vec()) == 0
+        assert maeum.cli.run(["maeum", "index", "--check", "--root", "/skills"].to_vec()) == 0
         assert std.sys.Stdio.Capture.stdout_text()? == "fresh\n"
 
         std.sys.write_text("/skills/alpha/SKILL.md", "---\nname: Alpha\ndescription: changed task\n---\nbody\n")?
         std.sys.Stdio.Capture.clear_stdout()
-        assert maeum.cli.run(["maeum", "index", "--check"].to_vec()) == 1
+        assert maeum.cli.run(["maeum", "index", "--check", "--root", "/skills"].to_vec()) == 1
         assert std.sys.Stdio.Capture.stdout_text()? == "stale\n"
-        assert maeum.cli.run(["maeum", "index", "--bogus"].to_vec()) == 2
-
-        // Oracle parity is opt-in; without an oracle the Process.Test stub returns empty stdout.
-        assert maeum.cli.run(["maeum", "index", "--byeol", "/opt/byeol"].to_vec()) == 1
-        assert std.sys.Stdio.Capture.stderr_text()?.contains("oracle parity mismatch")
     }
 }
 

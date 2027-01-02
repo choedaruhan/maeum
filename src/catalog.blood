@@ -390,21 +390,78 @@ priv fn add_english_variants(word: str, mut out: Vec<str>) {
     }
 }
 
-priv fn normalized_words(text: str) -> Vec<str> {
-    let normalized = ""
-    let i: u64 = 0
-    while i < text.len() {
-        let decoded = std.text.decode_char(text.clone(), i)
-        if decoded.c == 0x0130 {
-            // Rust's full lowercase mapping expands İ to `i` + combining dot.
-            normalized.push("i")
-            if !normalized.ends_with(" ") { normalized.push(" ") }
-            i += decoded.len
+priv fn is_cased(c: std.text.Char) -> bool {
+    std.text.lower_char(c) != c || std.text.upper_char(c) != c
+}
+
+/// ASCII entries of Rust's `Case_Ignorable` property (the common punctuation
+/// that participates in the Greek Final_Sigma context rule).
+priv fn is_case_ignorable_ascii(c: std.text.Char) -> bool {
+    c == 0x27 || c == 0x2E || c == 0x3A || c == 0x5E || c == 0x60
+}
+
+priv fn cased_before_ignorable(s: str, end: u64) -> bool {
+    let pos: u64 = 0
+    let last_cased = false
+    let found = false
+    while pos < end {
+        let d = std.text.decode_char(s.clone(), pos)
+        if !is_case_ignorable_ascii(d.c) {
+            last_cased = is_cased(d.c)
+            found = true
+        }
+        pos += d.len
+    }
+    found && last_cased
+}
+
+priv fn cased_after_ignorable(s: str, from: u64) -> bool {
+    let pos = from
+    while pos < s.len() {
+        let d = std.text.decode_char(s.clone(), pos)
+        if is_case_ignorable_ascii(d.c) {
+            pos += d.len
             continue
         }
-        let c = std.text.lower_char(decoded.c)
-        if std.text.is_alphanumeric(c) {
-            normalized.push_char(c)
+        return is_cased(d.c)
+    }
+    false
+}
+
+/// Rust `str::to_lowercase` (full Unicode lowercase): simple per-scalar mapping,
+/// the unconditional `İ` -> `i` + combining dot expansion, and Greek Final_Sigma.
+pub fn full_lowercase(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let decoded = std.text.decode_char(s.clone(), i)
+        if decoded.c == 0x0130 {
+            out.push("i")
+            out.push_char(std.text.Char(0x0307))
+        } else if decoded.c == 0x03A3 {
+            let prev_cased = cased_before_ignorable(s.clone(), i)
+            let next_cased = cased_after_ignorable(s.clone(), i + decoded.len)
+            if prev_cased && !next_cased {
+                out.push_char(std.text.Char(0x03C2))
+            } else {
+                out.push_char(std.text.Char(0x03C3))
+            }
+        } else {
+            out.push_char(std.text.lower_char(decoded.c))
+        }
+        i += decoded.len
+    }
+    out
+}
+
+priv fn normalized_words(text: str) -> Vec<str> {
+    let normalized = ""
+    let lower = full_lowercase(text)
+    let i: u64 = 0
+    while i < lower.len() {
+        let decoded = std.text.decode_char(lower.clone(), i)
+        if std.text.is_alphanumeric(decoded.c) {
+            normalized.push_char(decoded.c)
         } else if !normalized.ends_with(" ") {
             normalized.push(" ")
         }

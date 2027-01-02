@@ -113,7 +113,7 @@ pub fn build(skills: Vec<maeum.catalog.SkillDoc>, generated_at: u64, cwd: str) -
             id_tokens: sorted_tokens(s.id_tokens.clone()),
             name: s.name.clone(),
             name_tokens: sorted_tokens(s.name_tokens.clone()),
-            path: s.path.clone(),
+            path: absolute_lexical(s.path.clone(), cwd.clone()),
         })
     }
     let doc = OutIndex {
@@ -149,19 +149,24 @@ priv fn absolute_lexical(path: str, cwd: str) -> str {
     }
 }
 
+/// Follows symlinks, like Rust `Path::is_dir`/`Path::is_file`.
+priv fn stat_follow_kind(path: str) -> Option<std.sys.FileKind> needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => return .None }
+    .Some(st.kind)
+}
+
 priv fn is_dir(path: str) -> bool needs { std.sys.Fs } {
-    let st = std.sys.Fs.stat(path) catch { _ => return false }
-    st.kind is .Dir
+    match stat_follow_kind(path) {
+        .Some(kind) => kind is .Dir,
+        .None => false,
+    }
 }
 
 priv fn is_file_like(path: str) -> bool needs { std.sys.Fs } {
-    let st = std.sys.Fs.stat(path) catch { _ => return false }
-    if st.kind is .File { return true }
-    if st.kind is .Symlink {
-        let _ = std.sys.Fs.read_text(path) catch { _ => return false }
-        return true
+    match stat_follow_kind(path) {
+        .Some(kind) => kind is .File,
+        .None => false,
     }
-    false
 }
 
 priv fn project_ancestors(cwd: str) -> Vec<str> {
@@ -399,10 +404,39 @@ pub fn default_roots_with_warnings(cwd: str, home: str) -> (Vec<str>, Vec<str>) 
 // Directory walk and frontmatter
 // ---------------------------------------------------------------------------
 
+/// Rust `PathBuf::cmp` compares path components rather than raw bytes, so
+/// `a/x` sorts before `a-b/x` and `foo/SKILL.md` before `foo.md`.
+priv fn path_components(path: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for part in path.split("/") {
+        if part.len() > 0 && part != "." { out.push(part.clone()) }
+    }
+    out
+}
+
+pub fn path_cmp(a: str, b: str) -> std.Ordering {
+    let ac = path_components(a)
+    let bc = path_components(b)
+    let i: u64 = 0
+    while i < ac.len() && i < bc.len() {
+        let c = ac[i].cmp(bc[i])
+        if c is .Less { return .Less }
+        if c is .Greater { return .Greater }
+        i += 1
+    }
+    if ac.len() < bc.len() {
+        return .Less
+    }
+    if ac.len() > bc.len() {
+        return .Greater
+    }
+    .Equal
+}
+
 pub fn discover_skill_files(root: str) -> Vec<SkillFile> needs { std.sys.Fs } {
     let out: Vec<SkillFile> = Vec.new()
     walk_skill_dir(root, 0, mut out)
-    out.sort_by { (a: SkillFile, b: SkillFile) -> std.Ordering => a.file.cmp(b.file) }
+    out.sort_by { (a: SkillFile, b: SkillFile) -> std.Ordering => path_cmp(a.file.clone(), b.file.clone()) }
     out
 }
 
@@ -480,17 +514,61 @@ pub fn parse_frontmatter(text: str) -> Option<str> {
     }
 }
 
+/// Rust `str::trim`: strips Unicode whitespace, not just ASCII.
+priv fn trim_unicode(s: str) -> str {
+    let n = s.len()
+    let pos: u64 = 0
+    let start: u64 = 0
+    let found = false
+    while pos < n {
+        let d = std.text.decode_char(s.clone(), pos)
+        if !std.text.is_whitespace(d.c) {
+            start = pos
+            found = true
+            break
+        }
+        pos += d.len
+    }
+    if !found { return "" }
+    let last_end = start
+    let cur = start
+    while cur < n {
+        let d = std.text.decode_char(s.clone(), cur)
+        if !std.text.is_whitespace(d.c) { last_end = cur + d.len }
+        cur += d.len
+    }
+    s[start..last_end].clone()
+}
+
+/// First Unicode-whitespace-delimited word, like `s.split_whitespace().next()`.
+priv fn first_word(s: str) -> str {
+    let n = s.len()
+    let pos: u64 = 0
+    while pos < n {
+        let d = std.text.decode_char(s.clone(), pos)
+        if !std.text.is_whitespace(d.c) { break }
+        pos += d.len
+    }
+    let start = pos
+    while pos < n {
+        let d = std.text.decode_char(s.clone(), pos)
+        if std.text.is_whitespace(d.c) { break }
+        pos += d.len
+    }
+    s[start..pos].clone()
+}
+
 priv fn collect_indented(lines: Vec<str>, start: u64) -> str {
     let parts: Vec<str> = Vec.new()
     let i = start
     while i < lines.len() {
         let next = lines[i]
-        if std.text.trim(next.clone()).len() == 0 {
+        if trim_unicode(next.clone()).len() == 0 {
             i += 1
             continue
         }
         if next.starts_with(" ") || next.starts_with("\t") {
-            parts.push(std.text.trim(next).clone())
+            parts.push(trim_unicode(next).clone())
         } else {
             break
         }
@@ -510,7 +588,7 @@ priv fn field(fm: str, key: str) -> Option<str> {
                 let tail: Option<str> = try std.text.strip_prefix(r, ":")
                 match tail {
                     .Some(vraw) => {
-                        let v = std.text.trim(vraw)
+                        let v = trim_unicode(vraw)
                         if v == ">" || v == ">-" || v == "|" || v == "|-" {
                             return .Some(collect_indented(lines, i + 1))
                         }
@@ -539,12 +617,11 @@ pub fn is_hidden(fm: str) -> bool {
         let rest: Option<str> = try std.text.strip_prefix(line, "disable-model-invocation:")
         match rest {
             .Some(r) => {
-                let words = std.text.split_whitespace(r)
-                if words.len() > 0 && words[0] == "true" { return true }
+                if first_word(r) == "true" { return true }
             }
             .None => {}
         }
-        if std.text.trim(line) == "opencode/autoinvoke: false" { return true }
+        if trim_unicode(line) == "opencode/autoinvoke: false" { return true }
     }
     false
 }
@@ -560,16 +637,9 @@ priv fn load_aliases(home: str) -> std.Map<str, Vec<str>> needs { std.sys.Env, s
         .None => {}
     }
     let default_value = maeum.jsonutil.parse(maeum.catalog.DEFAULT_ALIASES) ?? return map
-    match default_value {
-        .Object { keys, values } => {
-            let i: u64 = 0
-            while i < std.buf.len(keys) {
-                let list = maeum.jsonutil.as_str_vec(std.buf.get(values, i).clone()) ?? Vec.new()
-                map.put(std.buf.get(keys, i).clone(), list)
-                i += 1
-            }
-        }
-        _ => {}
+    let defaults = alias_map(default_value) ?? return map
+    for pair in defaults {
+        map.put(pair.0.clone(), pair.1.clone())
     }
     let custom = match std.sys.Env.var_non_empty("BYEOL_ALIASES") {
         .Some(p) => p,
@@ -577,61 +647,32 @@ priv fn load_aliases(home: str) -> std.Map<str, Vec<str>> needs { std.sys.Env, s
     }
     let text = std.sys.Fs.read_text(custom) catch { _ => return map }
     let value = maeum.jsonutil.parse(text) ?? return map
-    match value {
-        .Object { keys, values } => {
-            let i: u64 = 0
-            while i < std.buf.len(keys) {
-                let id = std.buf.get(keys, i).clone()
-                let list = maeum.jsonutil.as_str_vec(std.buf.get(values, i).clone()) ?? Vec.new()
-                let existing = map.get_cloned_str(id.clone()) ?? Vec.new()
-                existing.append_cloned(list)
-                map.put(id, existing)
-                i += 1
-            }
-        }
-        _ => {}
+    let user = alias_map(value) ?? return map
+    for pair in user {
+        let id = pair.0.clone()
+        let existing = map.get_cloned_str(id.clone()) ?? Vec.new()
+        existing.append_cloned(pair.1.clone())
+        map.put(id, existing)
     }
     map
 }
 
-priv fn is_cased(c: std.text.Char) -> bool {
-    std.text.lower_char(c) != c || std.text.upper_char(c) != c
-}
-
-/// Rust `str::to_lowercase` (full Unicode lowercase): simple per-scalar mapping,
-/// the unconditional `İ` -> `i` + combining dot expansion, and Greek Final_Sigma.
-pub fn full_lowercase(s: str) -> str {
-    let out = ""
-    let i: u64 = 0
-    let prev_c = std.text.Char(0u32)
-    let has_prev = false
-    while i < s.len() {
-        let decoded = std.text.decode_char(s.clone(), i)
-        if decoded.c == 0x0130 {
-            out.push("i")
-            out.push_char(std.text.Char(0x0307))
-        } else if decoded.c == 0x03A3 {
-            let prev_cased = has_prev && is_cased(prev_c)
-            let next_pos = i + decoded.len
-            let next_cased = if next_pos < s.len() {
-                let next = std.text.decode_char(s.clone(), next_pos)
-                is_cased(next.c)
-            } else {
-                false
+/// Validates and extracts a `{id: [alias, ...]}` object, like Rust's
+/// `serde_json::from_str::<HashMap<String, Vec<String>>>`.
+priv fn alias_map(value: std.json.Value) -> Option<Vec<(str, Vec<str>)>> {
+    match value {
+        .Object { keys, values } => {
+            let out: Vec<(str, Vec<str>)> = Vec.new()
+            let i: u64 = 0
+            while i < std.buf.len(keys) {
+                let list = maeum.jsonutil.as_str_vec(std.buf.get(values, i).clone()) ?? return .None
+                out.push((std.buf.get(keys, i).clone(), list))
+                i += 1
             }
-            if prev_cased && !next_cased {
-                out.push_char(std.text.Char(0x03C2))
-            } else {
-                out.push_char(std.text.Char(0x03C3))
-            }
-        } else {
-            out.push_char(std.text.lower_char(decoded.c))
+            .Some(out)
         }
-        prev_c = decoded.c
-        has_prev = true
-        i += decoded.len
+        _ => .None,
     }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -657,7 +698,7 @@ pub fn load_skills(roots: Vec<str>, cwd: str, home: str) -> Vec<maeum.catalog.Sk
                 name_tokens: Vec.new(),
                 alias_tokens: Vec.new(),
                 desc_tokens: Vec.new(),
-                desc_lower: full_lowercase(description.clone()),
+                desc_lower: maeum.catalog.full_lowercase(description.clone()),
                 desc_token_count: 0,
             }
             let name_tokens = maeum.catalog.tokenize(doc.name.clone())
