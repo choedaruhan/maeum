@@ -118,6 +118,8 @@ const pointerNotes = new Map();
 let lastPointer = null;
 const records = new Map();
 let activeSid = null;
+let lastHandledPrompt = null;
+const PROMPT_DEDUPE_WINDOW_MS = 750;
 
 const CORRECTION_RE = /그\s*스킬\s*말고|틀렸|not that|wrong/i;
 const OPEN_RE = /\bmaeum\s+(?:open|read)\s+((?:skill:|seed:)?[A-Za-z0-9_:.-]+)/g;
@@ -295,6 +297,16 @@ function handlePrompt(sid, text) {
   try {
     if (!sid) return;
     activeSid = sid;
+    const now = Date.now();
+    if (
+      lastHandledPrompt &&
+      lastHandledPrompt.sid === sid &&
+      lastHandledPrompt.text === text &&
+      now - lastHandledPrompt.at < PROMPT_DEDUPE_WINDOW_MS
+    ) {
+      return;
+    }
+    lastHandledPrompt = { sid, text, at: now };
     finishVoyage(sid, text);
     if (text) injectBrief(sid, text);
   } catch {
