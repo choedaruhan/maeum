@@ -1,5 +1,5 @@
 Package {
     name: "maeum"
     entry: "maeum.main"
-    version: "0.0.1"
+    version: "0.1.0"
 }
