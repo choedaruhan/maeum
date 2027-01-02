@@ -209,6 +209,14 @@ test "rankings_match_oracle_golden" {
                     let value = maeum.jsonutil.parse(line) ?? std.json.Value.Null
                     let query = maeum.jsonutil.as_str(maeum.jsonutil.field(value.clone(), "query")) ?? ""
                     let want_ranking = maeum.jsonutil.as_str_vec(maeum.jsonutil.field(value.clone(), "ranking")) ?? Vec.new()
+                    let limited_hits = maeum.catalog.rank(cat.clone(), query.clone(), 5)
+                    let want_limit = std.num.min<u64>(want_ranking.len(), 5)
+                    assert limited_hits.len() == want_limit
+                    let limited_index: u64 = 0
+                    while limited_index < want_limit {
+                        assert limited_hits[limited_index].id == want_ranking[limited_index]
+                        limited_index += 1
+                    }
                     let hits = maeum.catalog.rank(cat.clone(), query, 100000)
                     assert hits.len() == want_ranking.len()
                     let i: u64 = 0
