@@ -216,7 +216,7 @@ function injectBrief(sid, rawText) {
     const starSkip = typeof parsed?.star_skip === "string" ? parsed.star_skip : "";
     const guide =
       starSkip === "non_english"
-        ? '[마음(maeum) 스킬 검색 안내] 한국어 프롬프트라 스킬 후보를 생략했다. 스킬이 필요할 수 있는 작업이면 작업을 영어 키워드로 바꿔 `maeum find --skills "<english keywords>"`를 실행하고, 고른 스킬은 `maeum open skill:<id>`로 읽어라.'
+        ? `[마음(maeum) 스킬 검색 안내] 한국어 프롬프트라 스킬 후보를 생략했다. 스킬이 필요할 수 있는 작업이면 작업을 영어 키워드로 바꿔 \`maeum find --sid ${sid} --skills "<english keywords>"\`를 실행하고, 고른 스킬은 \`maeum open --sid ${sid} skill:<id>\`로 읽어라.`
         : "";
     const noteText = [block, guide].filter(Boolean).join("\n");
     if (!noteText) {
